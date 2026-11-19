@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[project]
+name = "RAG-TSFM"          # 分发包的名字（允许连字符）
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = []             # 以后用到 requests 等，写在这里

@@ -1,0 +1,52 @@
+# window_encoder 训练配置：future-label InfoNCE 目标（T7）
+# 用法：python train_retriever.py --config configs/train/window_encoder_etth_future_mse.yaml
+#
+# 与 window_encoder_etth.yaml（SimCSE，run-1）的唯一差异：training.objective。
+#   - 身份字段（data_config.max_history / window_encoder 身份四件套）与
+#     run-1 完全一致 → 换目标 = 换版本不换身份：训练产物落 run-2，
+#     run-1 权重继续可解析（改 objective 不进 weight_identity）；
+#   - objective 全量记入 manifest.train_meta（决策③：训练超参记录不参与身份）。
+# 对照实验设计（研究问题 3）：
+#   SimCSE（run-1） vs future_mse（run-2）在 etth_retrieval_metrics.yaml
+#   同一套检索指标上对比——回答"学到的是历史形状相似还是未来规律相似"。
+data_config:
+  name: ETTh
+  hf_repo: autogluon/chronos_datasets_extra
+  split_seed: 42
+  split_ratios: [0.7, 0.1, 0.2]   # train / valid / test
+  offset: -20
+  prediction_length: 20
+  num_rolls: 1
+  max_history: 50                  # = 编码器输入长度 C（进 weight_identity）
+  distance: 20
+
+retrieval_config:
+  name: window_encoder
+  window_encoder:
+    # --- 身份字段（与 run-1 逐字一致：同一身份换训练目标） ---
+    input_dim: 1
+    embed_dim: 64
+    depth: 2
+    kernel_size: 3
+    # --- 运行时字段 ---
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+
+training:
+  learning_rate: 0.0001
+  max_steps: 2000
+  batch_size: 256
+  seed: 42
+  holdout_ratio: 0.1
+  window_step: 1
+  weight_decay: 0.01
+  temperature: 0.05
+  dropout: 0.1
+  log_steps: 100
+  # ---- T7：训练目标与标签卫生 ----
+  objective: future_mse          # 正样本 = future 标准化 MSE 最近的库窗口（§4.2）
+  label_min_gap: 20              # 同序列 |start_i-start_j| < 20 不算正样本（= H，
+                                 # future 不重叠的最小间隔；§8 高度重叠排除）。
+                                 # 自身窗口无条件排除（代码硬编码，与本字段无关）。

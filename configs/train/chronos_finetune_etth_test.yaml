@@ -1,0 +1,74 @@
+# Chronos 微调 Spec 示例：ETTh + naive_raf 检索增强（通用微调模块）
+#
+# 用法：
+#   python train_chronos.py --config configs/train/chronos_finetune_etth.yaml
+#   python train_chronos.py --config ... --smoke   # 烟测（max_steps=1，不实际训练）
+#
+# 产物：weights/chronos_finetune/etth_raf/run-N/（manifest 最后落盘）
+# 之后评估侧消费：实验 YAML 的 chronos_config 写微调参数块（主路径）：
+#   chronos_config:
+#     model_id: amazon/chronos-t5-base     # = init 基座
+#     finetune: {namespace: etth_raf, method: chronos_sft,
+#                augmentation_model_id: null, context_length: null,
+#                min_past: null, training: <与本文件 training 段一致>}
+# 完整示例：configs/new_configs/test_config_finetune.yaml
+# （双轨兼容 registry:chronos_finetune/etth_raf/<run-id|latest> 字符串引用）
+# 注意：本文件的身份参数段 / data_config / retrieval_config 必须与评估侧
+# finetune 块一致——它们同在身份闭包内。
+
+chronos_finetune:
+  # 注册空间（产物住 weights/chronos_finetune/etth_raf/run-N/）
+  namespace: etth_raf_test
+  # 训练起点：HF id 或 registry: 引用（如 "registry:chronos_finetune/xxx/run-0"）
+  init_model_id: amazon/chronos-t5-base
+  # 数据制备用基座（生成伪标签/嵌入的模型）；null = 同 init_model_id
+  augmentation_model_id: null
+  # 微调方法（D7 占位）：当前唯一合法取值 chronos_sft
+  method: chronos_sft
+  # 复用已制备的 arrow 目录（generate_fine_tune_data_v2 的输出，含
+  # .arrow + .arrow.meta.json）；null = 现场制备，存进 run 目录 data/
+  data_dir: null
+  # 几何覆写（D2）：null = 按算法增强窗口派生（naive_raf → 2C+H = 120）
+  # 覆写值必须 >= 派生值，否则报错（防 tokenization 静默截断）
+  context_length: null
+  # null = prediction_length（20）；复刻旧 raf YAML 的样本分布可覆写为 60
+  min_past: null
+
+# 与实验 YAML 完全同格式（同一加载与挂载逻辑）
+data_config:
+  name: ETTh
+  hf_repo: autogluon/chronos_datasets_extra
+  split_seed: 42
+  split_ratios: [0.7, 0.1, 0.2]     # train / valid / test
+  offset: -20
+  prediction_length: 20
+  num_rolls: 1
+  max_history: 50                   # C；增强上下文 = 2C+H = 120
+  distance: 20
+
+# 与实验 YAML 完全同格式；baseline 微调写 name: no_retrieval 即可
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+
+# 训练超参白名单（透传 vendored chronos_training/train.py；
+# 全部进身份闭包：改任何一项 = 新身份 = 新产物）
+training:
+  max_steps: 20
+  learning_rate: 0.001
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 2
+  save_steps: 10
+  log_steps: 50
+  seed: 42
+  # 可选（缺省值如下）：
+  # lr_scheduler_type: linear
+  # warmup_ratio: 0.0
+  # optim: adamw_torch_fused
+  # shuffle_buffer_length: 100
+  # dataloader_num_workers: 1
+  # max_missing_prop: 0.9

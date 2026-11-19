@@ -1,0 +1,54 @@
+experiments:
+  - data_config:
+      name: ETTh
+      hf_repo: autogluon/chronos_datasets_extra 
+      split_seed: 42
+      split_ratios: [0.7,0.1,0.2] #train,valid,test
+      offset: -20
+      prediction_length: 20
+      num_rolls: 1
+      max_history: 50
+      distance: 20
+    chronos_config:
+      model_id: amazon/chronos-t5-base
+      sampling_seed: 42
+      num_samples: 20
+      temperature: 0.001
+      top_k: 50
+      top_p: 1.0
+    retrieval_config:
+      name: no_retrieval
+    evaluation_config:
+      metrics: [mase, wql]
+      quantiles: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+      batch_size: 300
+    result_path: "./results/experiment_results.json"
+  - data_config:
+      name: ETTh
+      hf_repo: autogluon/chronos_datasets_extra 
+      split_seed: 42
+      split_ratios: [0.7,0.1,0.2] #train,valid,test
+      offset: -20
+      prediction_length: 20
+      num_rolls: 1
+      max_history: 50
+      distance: 20
+    chronos_config:
+      model_id: amazon/chronos-t5-base
+      sampling_seed: 42
+      num_samples: 20
+      temperature: 0.001
+      top_k: 50
+      top_p: 1.0
+    retrieval_config:
+      name: naive_raf
+      naive_raf:
+        top_n: 1
+        step_size: 8
+        batch_size: 10
+        embed_batch_size: 256
+    evaluation_config:
+      metrics: [mase, wql]
+      quantiles: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+      batch_size: 300
+    result_path: "./results/test_results.json"

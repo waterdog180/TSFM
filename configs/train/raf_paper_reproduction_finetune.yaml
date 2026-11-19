@@ -1,0 +1,927 @@
+# raf_paper_reproduction_finetune.yaml — 论文 Table 17 微调训练 Spec（多文档，24 个 run）
+# 6 数据集(Benchmark I) × {mini: 400 steps, base: 1000 steps} × {raf, baseline}
+# 与评估侧 finetune 块逐字段一致 → V8 参数检索必然命中；
+# 窗口：raf 派生 2C+H=160 / baseline 派生 C=75；min_past 复刻旧 YAML（60/30）。
+# 用法: python scripts/reproduce_paper.py --stage train --config configs/train/raf_paper_reproduction_finetune.yaml
+chronos_finetune:
+  namespace: paper_repro_ETTh_mini_raf
+  init_model_id: amazon/chronos-t5-mini
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 60
+data_config:
+  name: ETTh
+  hf_repo: autogluon/chronos_datasets_extra
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+training:
+  max_steps: 400
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_ETTh_mini_baseline
+  init_model_id: amazon/chronos-t5-mini
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 30
+data_config:
+  name: ETTh
+  hf_repo: autogluon/chronos_datasets_extra
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: no_retrieval
+training:
+  max_steps: 400
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_ETTh_base_raf
+  init_model_id: amazon/chronos-t5-base
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 60
+data_config:
+  name: ETTh
+  hf_repo: autogluon/chronos_datasets_extra
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+training:
+  max_steps: 1000
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_ETTh_base_baseline
+  init_model_id: amazon/chronos-t5-base
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 30
+data_config:
+  name: ETTh
+  hf_repo: autogluon/chronos_datasets_extra
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: no_retrieval
+training:
+  max_steps: 1000
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_weather_mini_raf
+  init_model_id: amazon/chronos-t5-mini
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 60
+data_config:
+  name: monash_weather
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+training:
+  max_steps: 400
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_weather_mini_baseline
+  init_model_id: amazon/chronos-t5-mini
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 30
+data_config:
+  name: monash_weather
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: no_retrieval
+training:
+  max_steps: 400
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_weather_base_raf
+  init_model_id: amazon/chronos-t5-base
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 60
+data_config:
+  name: monash_weather
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+training:
+  max_steps: 1000
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_weather_base_baseline
+  init_model_id: amazon/chronos-t5-base
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 30
+data_config:
+  name: monash_weather
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: no_retrieval
+training:
+  max_steps: 1000
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_traffic_mini_raf
+  init_model_id: amazon/chronos-t5-mini
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 60
+data_config:
+  name: monash_traffic
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+training:
+  max_steps: 400
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_traffic_mini_baseline
+  init_model_id: amazon/chronos-t5-mini
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 30
+data_config:
+  name: monash_traffic
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: no_retrieval
+training:
+  max_steps: 400
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_traffic_base_raf
+  init_model_id: amazon/chronos-t5-base
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 60
+data_config:
+  name: monash_traffic
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+training:
+  max_steps: 1000
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_traffic_base_baseline
+  init_model_id: amazon/chronos-t5-base
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 30
+data_config:
+  name: monash_traffic
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: no_retrieval
+training:
+  max_steps: 1000
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_fred_md_mini_raf
+  init_model_id: amazon/chronos-t5-mini
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 60
+data_config:
+  name: monash_fred_md
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+training:
+  max_steps: 400
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_fred_md_mini_baseline
+  init_model_id: amazon/chronos-t5-mini
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 30
+data_config:
+  name: monash_fred_md
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: no_retrieval
+training:
+  max_steps: 400
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_fred_md_base_raf
+  init_model_id: amazon/chronos-t5-base
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 60
+data_config:
+  name: monash_fred_md
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+training:
+  max_steps: 1000
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_fred_md_base_baseline
+  init_model_id: amazon/chronos-t5-base
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 30
+data_config:
+  name: monash_fred_md
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: no_retrieval
+training:
+  max_steps: 1000
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_covid_deaths_mini_raf
+  init_model_id: amazon/chronos-t5-mini
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 60
+data_config:
+  name: monash_covid_deaths
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+training:
+  max_steps: 400
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_covid_deaths_mini_baseline
+  init_model_id: amazon/chronos-t5-mini
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 30
+data_config:
+  name: monash_covid_deaths
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: no_retrieval
+training:
+  max_steps: 400
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_covid_deaths_base_raf
+  init_model_id: amazon/chronos-t5-base
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 60
+data_config:
+  name: monash_covid_deaths
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+training:
+  max_steps: 1000
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_monash_covid_deaths_base_baseline
+  init_model_id: amazon/chronos-t5-base
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 30
+data_config:
+  name: monash_covid_deaths
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: no_retrieval
+training:
+  max_steps: 1000
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_nn5_mini_raf
+  init_model_id: amazon/chronos-t5-mini
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 60
+data_config:
+  name: nn5
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+training:
+  max_steps: 400
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_nn5_mini_baseline
+  init_model_id: amazon/chronos-t5-mini
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 30
+data_config:
+  name: nn5
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: no_retrieval
+training:
+  max_steps: 400
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_nn5_base_raf
+  init_model_id: amazon/chronos-t5-base
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 60
+data_config:
+  name: nn5
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: naive_raf
+  naive_raf:
+    top_n: 1
+    step_size: 8
+    batch_size: 10
+    embed_batch_size: 256
+training:
+  max_steps: 1000
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000
+
+---
+chronos_finetune:
+  namespace: paper_repro_nn5_base_baseline
+  init_model_id: amazon/chronos-t5-base
+  method: chronos_sft
+  augmentation_model_id: null
+  data_dir: null
+  context_length: null
+  min_past: 30
+data_config:
+  name: nn5
+  hf_repo: autogluon/chronos_datasets
+  split_seed: 42
+  split_ratios:
+  - 0.7
+  - 0.1
+  - 0.2
+  offset: -10
+  prediction_length: 10
+  num_rolls: 1
+  max_history: 75
+  distance: 20
+retrieval_config:
+  name: no_retrieval
+training:
+  max_steps: 1000
+  learning_rate: 1.0e-05
+  per_device_train_batch_size: 32
+  gradient_accumulation_steps: 1
+  save_steps: 100000
+  log_steps: 100
+  seed: 42
+  lr_scheduler_type: linear
+  warmup_ratio: 0.0
+  shuffle_buffer_length: 100000

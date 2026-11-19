@@ -1,0 +1,73 @@
+# window_encoder 检索增强 vs baseline 首次端到端评估
+# 两个单元，除 retrieval_config 外完全同构，保证唯一变量是检索方式：
+#   单元 0: no_retrieval      → baseline（Chronos 零样本）
+#   单元 1: window_encoder    → 用已训练 run-1 检索增强
+# 说明：
+# - retrieval_config.window_encoder 的身份字段（input_dim/embed_dim/depth/
+#   kernel_size）与训练 YAML window_encoder_etth.yaml 完全一致；input_len
+#   由 data_config.max_history=50 推出——四项 + input_len 与 run-1 的
+#   manifest identity 逐字段严格相等才会命中解析。
+# - checkpoint: "run-1" 显式锁定权重版本；不写则解析"最新 final"（当前也是 run-1）。
+# - 两个单元各写独立 result_path，避免与历史 results/*.json 的 skip 匹配互相干扰。
+experiments:
+  - data_config:
+      name: ETTh
+      hf_repo: autogluon/chronos_datasets_extra
+      split_seed: 42
+      split_ratios: [0.7, 0.1, 0.2]   # train / valid / test
+      offset: -20
+      prediction_length: 20
+      num_rolls: 1
+      max_history: 50
+      distance: 20
+    chronos_config:
+      model_id: amazon/chronos-t5-base
+      sampling_seed: 42
+      num_samples: 20
+      temperature: 0.001
+      top_k: 50
+      top_p: 1.0
+    retrieval_config:
+      name: no_retrieval
+    evaluation_config:
+      metrics: [ase, wql]
+      quantiles: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+      batch_size: 300
+    result_path: "./results/we_baseline.json"
+
+  - data_config:
+      name: ETTh
+      hf_repo: autogluon/chronos_datasets_extra
+      split_seed: 42
+      split_ratios: [0.7, 0.1, 0.2]
+      offset: -20
+      prediction_length: 20
+      num_rolls: 1
+      max_history: 50
+      distance: 20
+    chronos_config:
+      model_id: amazon/chronos-t5-base
+      sampling_seed: 42
+      num_samples: 20
+      temperature: 0.001
+      top_k: 50
+      top_p: 1.0
+    retrieval_config:
+      name: window_encoder
+      checkpoint: "run-1"          # 锁定刚训练好的检索器 run
+      window_encoder:
+        # --- 身份字段（必须与 run-1 训练时一致，否则解析报错） ---
+        input_dim: 1
+        embed_dim: 64
+        depth: 2
+        kernel_size: 3
+        # --- 运行时字段（测试期扫参自由，不进身份） ---
+        top_n: 1
+        step_size: 8
+        batch_size: 10
+        embed_batch_size: 256
+    evaluation_config:
+      metrics: [ase, wql]
+      quantiles: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+      batch_size: 300
+    result_path: "./results/we_run1.json"

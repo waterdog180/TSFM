@@ -1,0 +1,123 @@
+# ETTh 检索质量指标评估（T1 + T5）：三个检索单元，全部开启 retrieval_metrics。
+#
+# 用途：
+#   - 单元 0 random_retrieval → 随机检索基线（四方法下界 + recall 随机地板的实测校验）；
+#   - 单元 1 naive_raf        → Fixed Retrieval（论文原版口径，run-1 对照对象）；
+#   - 单元 2 window_encoder   → Learned Retrieval（run-1，SimCSE 目标）。
+# 三个单元除 retrieval_config 外完全同构（同数据 / 同 Chronos / 同评估），
+# 唯一变量是检索方式——预测指标（MASE/WQL）与检索指标（recall@k /
+# future_mse）同链路计算、同 dict 落盘，直接可比。
+#
+# 开关说明（T5 协议）：
+#   - retrieval_metrics: true 写在 retrieval_config 段（自由键），随 config
+#     快照参与 skip 全等匹配——开启开关 = 单元失效重跑（旧 we_run1.json
+#     不受影响：本文件走独立 result_path）；
+#   - 检索指标需要 test ground truth（test_data.label）与算法的
+#     retrieve_match_indices 协议（三个算法均已实现）；
+#   - random 的 recall@k 应接近 k/N_cand（recall_floor@k）——
+#     这是指标实现正确性的免费 sanity check。
+#
+# 运行：HF_DATASETS_OFFLINE=1 python scripts/run_retrieval_metrics_eval.py
+experiments:
+  # ---- 单元 0：随机检索基线（T1） ----
+  - data_config:
+      name: ETTh
+      hf_repo: autogluon/chronos_datasets_extra
+      split_seed: 42
+      split_ratios: [0.7, 0.1, 0.2]   # train / valid / test
+      offset: -20
+      prediction_length: 20
+      num_rolls: 1
+      max_history: 50
+      distance: 20
+    chronos_config:
+      model_id: amazon/chronos-t5-base
+      sampling_seed: 42
+      num_samples: 20
+      temperature: 0.001
+      top_k: 50
+      top_p: 1.0
+    retrieval_config:
+      name: random_retrieval
+      retrieval_metrics: true          # T5 开关：检索质量指标随结果落盘
+      random_retrieval:
+        # 全部为运行时字段（无权重、无身份）：扫参 / 换种子自由
+        top_n: 1
+        step_size: 8                   # 建库口径与 naive / window_encoder 一致
+        seed: 42
+    evaluation_config:
+      metrics: [ase, wql]
+      quantiles: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+      batch_size: 300
+    result_path: "./results/random_etth.json"
+
+  # ---- 单元 1：Fixed Retrieval（论文原版口径） ----
+  - data_config:
+      name: ETTh
+      hf_repo: autogluon/chronos_datasets_extra
+      split_seed: 42
+      split_ratios: [0.7, 0.1, 0.2]
+      offset: -20
+      prediction_length: 20
+      num_rolls: 1
+      max_history: 50
+      distance: 20
+    chronos_config:
+      model_id: amazon/chronos-t5-base
+      sampling_seed: 42
+      num_samples: 20
+      temperature: 0.001
+      top_k: 50
+      top_p: 1.0
+    retrieval_config:
+      name: naive_raf
+      retrieval_metrics: true
+      naive_raf:
+        top_n: 1
+        step_size: 8
+        batch_size: 10
+        embed_batch_size: 256
+    evaluation_config:
+      metrics: [ase, wql]
+      quantiles: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+      batch_size: 300
+    result_path: "./results/naive_etth.json"
+
+  # ---- 单元 2：Learned Retrieval（run-1，SimCSE 目标） ----
+  - data_config:
+      name: ETTh
+      hf_repo: autogluon/chronos_datasets_extra
+      split_seed: 42
+      split_ratios: [0.7, 0.1, 0.2]
+      offset: -20
+      prediction_length: 20
+      num_rolls: 1
+      max_history: 50
+      distance: 20
+    chronos_config:
+      model_id: amazon/chronos-t5-base
+      sampling_seed: 42
+      num_samples: 20
+      temperature: 0.001
+      top_k: 50
+      top_p: 1.0
+    retrieval_config:
+      name: window_encoder
+      retrieval_metrics: true
+      checkpoint: "run-1"              # 锁定 run-1（SimCSE 目标版）
+      window_encoder:
+        # --- 身份字段（与 run-1 训练时一致，否则解析报错） ---
+        input_dim: 1
+        embed_dim: 64
+        depth: 2
+        kernel_size: 3
+        # --- 运行时字段 ---
+        top_n: 1
+        step_size: 8
+        batch_size: 10
+        embed_batch_size: 256
+    evaluation_config:
+      metrics: [ase, wql]
+      quantiles: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+      batch_size: 300
+    result_path: "./results/we_run1_metrics.json"
