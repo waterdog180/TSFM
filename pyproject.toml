@@ -1,12 +1,27 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-tsfm"
+version = "0.1.0"
+description = "RAF 论文复现：检索增强 TSFM 零样本预测实验框架（Chronos vendored 口径冻结）"
+requires-python = ">=3.12"
+dependencies = [
+    # 直接导入的第三方库；版本下限建议按现有 RAG_TSFM conda 环境对齐收紧
+    "numpy",
+    "torch",
+    "pyyaml",
+    "scikit-learn",
+    # vendored chronos_local 的运行时传递依赖（from_pretrained / HF datasets 加载）
+    "transformers",
+    "datasets",
+    "huggingface_hub",
+    "accelerate",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[project]
-name = "RAG-TSFM"          # 分发包的名字（允许连字符）
-version = "0.1.0"
-requires-python = ">=3.10"
-dependencies = []             # 以后用到 requests 等，写在这里
+include = ["rag_tsfm*"]
+# 说明：vendor/、configs/、scripts/、NOTE.md 均不进发行包（include 过滤保证）；
+# vendor 仍以"仓库内冻结目录"形态由 loader 运行时定位（见 loader.py 桥接注释）。

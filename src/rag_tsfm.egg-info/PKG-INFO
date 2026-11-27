@@ -1,0 +1,13 @@
+Metadata-Version: 2.4
+Name: rag-tsfm
+Version: 0.1.0
+Summary: RAF 论文复现：检索增强 TSFM 零样本预测实验框架（Chronos vendored 口径冻结）
+Requires-Python: >=3.12
+Requires-Dist: numpy
+Requires-Dist: torch
+Requires-Dist: pyyaml
+Requires-Dist: scikit-learn
+Requires-Dist: transformers
+Requires-Dist: datasets
+Requires-Dist: huggingface_hub
+Requires-Dist: accelerate

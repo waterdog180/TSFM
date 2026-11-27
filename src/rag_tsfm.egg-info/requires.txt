@@ -1,0 +1,8 @@
+numpy
+torch
+pyyaml
+scikit-learn
+transformers
+datasets
+huggingface_hub
+accelerate
