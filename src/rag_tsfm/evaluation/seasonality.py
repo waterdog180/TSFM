@@ -16,12 +16,16 @@ seasonality.py —— freq → 季节性滞后查表（gluonts 0.15.1 镜像口�
      H/T/M/Q/Y 触发 FutureWarning 但仍可解析）——经用户环境实测
      gluonts 0.15.1 + pandas 2.2.3：[H,D,M,Q,10min] → [24,1,12,4,144]，
      本实现必须逐值复现该结果（沙箱断言见开发记录）。
-  2. seasonal_error(past, seasonality)：lag = seasonality，但
-     **seasonality >= len(past) 时回落 lag = 1**（gluonts 源码原样；
-     会真实触发——B2 monthly 在 C=10 < 12 处）；scale = mean(|x[t]−
-     x[t−lag]|)。**无 eps、无兜底保护**：常数历史给出 scale=0，
-     MASE 随之为 inf/0÷0=nan——镜像原样，不设保护（决断 2026-11-26
-     用户确认"按照推荐的来"= 镜像优先）。
+  2. seasonal_error(past, seasonality)（2026-11-28 B1 审计修正为
+     **masked 语义**）：镜像 gluonts/ev/ts_stats.py 的 seasonal_error——
+     evaluate_forecasts 默认 mask_invalid_label=True，past 经
+     np.ma.masked_invalid 后进入本函数，**含 NaN/±inf 端点的差分对被
+     剔除**（masked 数组均值自动排除），不再被单个 NaN 毒化（旧实现
+     朴素 mean 是 NN5/Covid/Weather MASE=nan 的根源）。
+     lag = seasonality，seasonality >= len(past) 时回落 lag = 1（源码
+     原样）；常数历史 → 0.0（合法输出，聚合层对 den=0 切片做 np.ma
+     除零自动 mask 的等价剔除——见 metrics.aggregate_unit_metrics）；
+     全无效过去 → nan（下游剔除该切片）。无 eps 兜底（镜像原样）。
 
 【B1/B2 各数据集的有效 lag】（C 截断下，freq=数据真实频率）
   ETTh/Traffic: m=24（24<C 恒成立）；FRED-MD: m=12；Covid/NN5/Weather:
@@ -79,13 +83,18 @@ def get_seasonality(freq: str, seasonality_default: int = 1) -> int:
 
 
 def seasonal_error(past: np.ndarray, seasonality: int) -> float:
-    """截断历史的季节性缩放项（gluonts seasonal_error 镜像，无 eps）。
+    """截断历史的季节性缩放项（gluonts ev ts_stats masked 镜像，无 eps）。
 
-    lag = seasonality；seasonality >= len(past) 时回落 lag = 1
-    （源码原样——B2 monthly C=10 处真实触发）。scale = mean(|x[t] −
-    x[t−lag]|)。常数历史 → scale = 0 → MASE = inf/nan，镜像原样。
+    lag = seasonality；seasonality >= len(past) 时回落 lag = 1（源码原样）。
+    差分对 |x[t] − x[t−lag]| 中含 NaN/±inf 端点的对剔除（masked 语义，
+    2026-11-28 审计修正——旧实现被单个 NaN 毒化为 nan）。常数历史 → 0.0
+    （聚合层剔除 den=0 切片）；全无效过去 → nan（聚合层剔除该切片）。
     """
     lag = seasonality if seasonality < len(past) else 1
     y_t = past[:-lag]
     y_tm = past[lag:]
-    return float(np.mean(np.abs(y_t - y_tm)))
+    diffs = np.abs(y_t - y_tm)
+    valid = np.isfinite(diffs)
+    if valid.any():
+        return float(diffs[valid].mean())
+    return float("nan")

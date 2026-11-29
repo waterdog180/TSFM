@@ -15,7 +15,6 @@ from transformers import (
     PreTrainedModel,
 )
 
-from RAG_TSFM.config_util import SYS_DEVICE
 
 @dataclass
 class ChronosConfig:
@@ -155,6 +154,11 @@ class MeanScaleUniformBins(ChronosTokenizer):
         self, low_limit: float, high_limit: float, config: ChronosConfig
     ) -> None:
         self.config = config
+        # 设备参数化（2026-11-27，冻结边界修订：数值语义冻结 + 设备管道适配）：
+        # 本 tokenizer 的张量搬迁目标设备，取代原 SYS_DEVICE 进程级模块全局。
+        # 默认 cpu；唯一合法构造路径 from_pretrained → cls(...) 经
+        # ChronosPipeline.__post_init__ 绑定为模型所在设备。
+        self.device = "cpu"
         self.centers = torch.linspace(
             low_limit,
             high_limit,
@@ -172,7 +176,7 @@ class MeanScaleUniformBins(ChronosTokenizer):
         self, context: torch.Tensor, scale: Optional[torch.Tensor] = None
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         attention_mask = ~torch.isnan(context)
-        device = torch.device(SYS_DEVICE)
+        device = torch.device(self.device)
         context = context.to(device)
         self.boundaries = self.boundaries.to(context.device)
 
@@ -204,9 +208,9 @@ class MeanScaleUniformBins(ChronosTokenizer):
         self, token_ids: torch.Tensor, attention_mask: torch.Tensor
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         batch_size = token_ids.shape[0]
-        eos_tokens = torch.full((batch_size, 1), fill_value=self.config.eos_token_id, device =SYS_DEVICE)
+        eos_tokens = torch.full((batch_size, 1), fill_value=self.config.eos_token_id, device=self.device)
         token_ids = torch.concat((token_ids, eos_tokens), dim=1)
-        eos_mask = torch.full((batch_size, 1), fill_value=True, device=SYS_DEVICE)
+        eos_mask = torch.full((batch_size, 1), fill_value=True, device=self.device)
         attention_mask = torch.concat((attention_mask, eos_mask), dim=1)
 
         return token_ids, attention_mask
@@ -216,7 +220,7 @@ class MeanScaleUniformBins(ChronosTokenizer):
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         length = context.shape[-1]
 
-        context = context.to(SYS_DEVICE)
+        context = context.to(self.device)
         if length > self.config.context_length:
             context = context[..., -self.config.context_length :]
 
@@ -247,14 +251,14 @@ class MeanScaleUniformBins(ChronosTokenizer):
     def output_transform(
         self, samples: torch.Tensor, scale: torch.Tensor
     ) -> torch.Tensor:
-        scale_unsqueezed = scale.unsqueeze(-1).unsqueeze(-1).to(SYS_DEVICE)
+        scale_unsqueezed = scale.unsqueeze(-1).unsqueeze(-1).to(self.device)
         indices = torch.clamp(
             samples - self.config.n_special_tokens - 1,
             min=0,
             max=len(self.centers) - 1,
         )
-        indices = indices.to(SYS_DEVICE)
-        self.centers = (self.centers).to(SYS_DEVICE)
+        indices = indices.to(self.device)
+        self.centers = (self.centers).to(self.device)
         return self.centers[indices] * scale_unsqueezed
 
 
@@ -404,6 +408,14 @@ class ChronosPipeline:
     tokenizer: ChronosTokenizer
     model: ChronosModel
 
+    def __post_init__(self) -> None:
+        # 设备参数化（2026-11-27，冻结边界修订：数值语义冻结 + 设备管道适配）：
+        # tokenizer 的张量搬迁目标绑定到模型所在设备（device_map 落定后的 HF
+        # 模型设备），原 SYS_DEVICE 进程级模块全局在此被实例属性彻底取代。
+        # 假设 device_map 为单一显式设备（cuda:X / cpu）；多卡 sharding
+        # （device_map="auto"）不在支持范围。
+        self.tokenizer.device = self.model.device
+
     def _prepare_and_validate_context(
         self, context: Union[torch.Tensor, List[torch.Tensor]]
     ):
@@ -449,7 +461,7 @@ class ChronosPipeline:
         embeddings = self.model.encode(
             input_ids=token_ids.to(self.model.device),
             attention_mask=attention_mask.to(self.model.device),
-        ).to(SYS_DEVICE)
+        ).to(self.model.device)
         return embeddings, tokenizer_state
 
     def predict(
@@ -531,7 +543,7 @@ class ChronosPipeline:
                 top_p,
             )
             prediction = self.tokenizer.output_transform(
-                samples.to(SYS_DEVICE), scale
+                samples.to(self.model.device), scale
             )
 
             predictions.append(prediction)
@@ -540,7 +552,7 @@ class ChronosPipeline:
             if remaining <= 0:
                 break
 
-            context_tensor = context_tensor.to(device=SYS_DEVICE)  # Move to GPU
+            context_tensor = context_tensor.to(device=self.model.device)  # Move to model device
             context_tensor = torch.cat(
                 [context_tensor, prediction.median(dim=1).values], dim=-1
             )

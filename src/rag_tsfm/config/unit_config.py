@@ -1,4 +1,4 @@
-# src/config/unit_config.py
+# src/rag_tsfm/config/unit_config.py
 """
 unit_config.py —— UnitConfig 与下管 dataclass（实验身份牌，全量定义）
 ====================================================================
@@ -89,6 +89,14 @@ class RetrievalConfig:
     marker_head_value: Optional[str] = None   # 头部插入值模式：zero / float_max / float_min
     marker_tail_len: Optional[int] = None     # 每段尾部插入点数（None = 无尾标；末段结构禁插）
     marker_tail_value: Optional[str] = None   # 尾部插入值模式：zero / float_max / float_min
+    # —— 候选时间过滤（TODO-F 质疑性实验预留，2026-11-28；逻辑后置开发）——
+    # 动机：series 划分只隔离序列身份不隔离时间轴，库候选与测试查询窗可能
+    # 同一时段，命中片段的 future 携带同时段平行信息（隐性时间泄漏质疑）。
+    # None = 不过滤（现状口径，含 no_retrieval；随身份牌走）；预留值
+    # "global"（建库期全局剔除与测试查询窗时段重合的候选）/ "per_query"
+    # （检索期逐查询剔除）——实现未落地前非 None 一律 fail-loud（工厂拦截），
+    # 见 TODO-F。
+    time_filter: Optional[str] = None
 
 
 @dataclass

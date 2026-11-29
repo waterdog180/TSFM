@@ -7,10 +7,14 @@ run_baseline_comparison.py —— RAF 论文零样本矩阵复现入口（test_s
 Oymak (2026)《Retrieval Augmented Time Series Forecasting》(arXiv:2411.08249v2)
 的 Table 1/2 零样本矩阵。口径逐项对齐原仓库论文复现配置
 （原仓库 configs/new_configs/raf_paper_reproduction.yaml，552 单元）：
-    Benchmark I  288 = 6 长序列数据集 × H{10,15,20} × C{50,75,100,150}
-                       × 模型{mini,base} × 算法{naive_raf, no_retrieval}
-    Benchmark II 240 = 5 月/季频数据集 × H{3,4,5} × C{10,15,18,21}
-                       × 模型{mini,base} × 算法{naive_raf, no_retrieval}
+    Benchmark I  432 = 6 长序列数据集 × H{10,15,20} × C{50,75,100,150}
+                       × 模型{tiny,mini,base} × 算法{naive_raf, no_retrieval}
+    Benchmark II 360 = 5 月/季频数据集 × H{3,4,5} × C{10,15,18,21}
+                       × 模型{tiny,mini,base} × 算法{naive_raf, no_retrieval}
+  （三模型同地位、按 --models 过滤控制展开规模；论文对照仅 t/b 行有意义
+   ——论文 Table 行 "m"（作者称 Mini）实为 chronos-t5-tiny，行键映射与
+   论文别名见 run_paper_repro.PAPER_ROW_ALIAS / NOTE §6.6。默认实验口径
+   tiny，无特别指定不改。）
   （Table 17 微调 24 单元不在本脚本范围：训练编排层 run.py 迁移滞后，
    weights_registry 衔接滞后——见 NOTE 备忘录 §6。）
 
@@ -116,7 +120,10 @@ B2_DATASETS = {                          # Benchmark II：月/季频短序列
 B2_H_GRID = [3, 4, 5]
 B2_C_GRID = [10, 15, 18, 21]
 
-MODELS = ["amazon/chronos-t5-mini", "amazon/chronos-t5-base"]   # 论文双模型
+MODELS = ["amazon/chronos-t5-tiny", "amazon/chronos-t5-mini", "amazon/chronos-t5-base"]
+# 三模型同地位（NOTE §6.6 行键决断 2026-11-28）：论文 Table 行 "m"（作者称
+# Mini）实为 tiny——tiny 验证 FRED-MD/ETTh wQL -2.2%/-0.4% vs mini
+# -26.9%/-9.4%；后续实验无特别指定一律用 tiny，--models 过滤控制展开规模。
 TORCH_DTYPE = "bfloat16"                 # 论文口径（CPU 验收可改 "float32"）
 NUM_SAMPLES = 20                         # 论文采样口径
 TEMPERATURE = 1.0
@@ -286,6 +293,11 @@ def main():
     parser.add_argument("--result-file", default=DEFAULT_RESULT_FILE,
                         help="结果累积文件（相对路径锚定仓库根）")
     parser.add_argument("--device", default="cuda", help="Chronos 推理设备（如 cuda:3 / cpu）")
+    parser.add_argument("--devices", default="",
+                        help="多设备列表（逗号分隔，如 cuda:2,cuda:5,cuda:7；"
+                             "每设备一个 worker 进程，动态分发；留空 = 单设备 "
+                             "--device 路径。设备是执行资源不进身份牌——增减"
+                             "不影响判重与历史结果）")
     parser.add_argument("--lib-build-batch-size", type=int, default=256, help="建库向量映射批大小")
     parser.add_argument("--force-rerun", action="store_true", help="关闭判重强制重跑")
     args = parser.parse_args()
@@ -308,14 +320,24 @@ def main():
                 f"distance={args.distance or 'H'})")
     for unit in units:   # 结果落盘目标锚定仓库根
         unit.result_path = str(_resolve(unit.result_path))
-    logger.info(f"① 矩阵展开完成: {len(units)} 个单元（过滤后；论文零样本全量 528）")
+    logger.info(f"① 矩阵展开完成: {len(units)} 个单元（过滤后；三模型全量 792）")
 
     # --- ② 系统参数构造 -----------------------------------------------------------
-    system_config = SystemConfig(
-        chronos_device=args.device,
-        lib_build_batch_size=args.lib_build_batch_size,
-    )
-    logger.info(f"② 系统参数: device={system_config.chronos_device}, "
+    # 多卡执行拓扑（决断 2026-11-27）：--devices 逗号分隔透传（每设备一个
+    # spawn worker）；留空 = 单设备 --device 兼容路径（devices=None），行为
+    # 与多卡改造前逐字一致。设备是执行资源，不进身份牌。
+    devices = [d.strip() for d in args.devices.split(",") if d.strip()]
+    if devices:
+        system_config = SystemConfig(
+            devices=devices, chronos_device=devices[0],
+            lib_build_batch_size=args.lib_build_batch_size,
+        )
+    else:
+        system_config = SystemConfig(
+            chronos_device=args.device,
+            lib_build_batch_size=args.lib_build_batch_size,
+        )
+    logger.info(f"② 系统参数: devices={system_config.devices or [system_config.chronos_device]}, "
                 f"lib_build_batch_size={system_config.lib_build_batch_size}")
 
     # --- ③ 批量执行 ---------------------------------------------------------------

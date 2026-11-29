@@ -3,8 +3,9 @@
 run_paper_repro.py —— 论文 Table 1/2 一比一复现执行 + 逐格核验入口
 ====================================================================
 
-【定位】在 run_baseline_comparison.py 的矩阵展开（B1 288 + B2 240 = 528 单元）
-之上做三件事（应用户"先准确复现、再核验"的流程要求，2026-11-23）：
+【定位】在 run_baseline_comparison.py 的矩阵展开（三模型同地位：B1 432 +
+B2 360 = 792 单元；论文对照仅 t/b 行有意义——论文行 "m" 实为 tiny）之上
+做三件事（应用户"先准确复现、再核验"的流程要求，2026-11-23）：
   1. 以论文口径锁死测试切片参数：num_rolls=1、distance=20（镜像原仓库
      benchmark yaml；单窗下 distance 惰性）——核验期间禁用多窗诊断口径；
   2. 复用主线 build_paper_units 展开矩阵（**零漂移**：数据集/C/H/算法/
@@ -16,8 +17,9 @@ run_paper_repro.py —— 论文 Table 1/2 一比一复现执行 + 逐格核验�
 
 【论文报告的可核验数据清单】
   可一比一核验（本脚本覆盖）：
-    - Table 1（B1 零样本）：6 数据集 × C{50,75,100,150} × {m,b}×{RAF,Base}
-      × {WQL,MASE}，格 = H{10,15,20} 均值；
+    - Table 1（B1 零样本）：6 数据集 × C{50,75,100,150} × {t,m,b}×{RAF,Base}
+      × {WQL,MASE}，格 = H{10,15,20} 均值（行键映射见 PAPER_ROW_ALIAS：
+      t 对照论文行 m，m 为真实 mini 审计对照行无论文数值，b 对照论文 b）；
     - Table 2（B2 零样本）：5 数据集 × C{10,15,18,21} × 同上，H{3,4,5}；
   二阶核验目标（本脚本不展开，附录 F 逐 H 全表）；
   不可一比一核验（模型层/编排层滞后或非 Chronos 范围）：
@@ -30,13 +32,13 @@ run_paper_repro.py —— 论文 Table 1/2 一比一复现执行 + 逐格核验�
   完整提取，由脚本从表格数值复算（与 compute_scores.py 同口径）。
 
 【预期残差】（对照表如实标注，不视为复现失败——已知口径残差）
-  - MASE：重构为一阶差分口径（m=1 + 全历史 insample）；gluonts 按频率
-    推导季节性（小时频 m=24）+ C 截断 insample——**ETTh/Traffic 的
-    MASE 数值预期系统性偏离**，1D/1M 数据集理论上应接近（对拍 TODO）；
-  - WQL：重构为逐切片均值；gluonts 为全数据集幅值加权聚合
-    （Σ分子/Σ分母跨全数据集）——数值预期有小幅偏离，且跨序列权重不同；
-  - 两项残差同口径作用于 RAF/Base 两方，核验以"逐格相对偏差量级 +
-    RAF/Base 方向一致性"为主要判据；
+  - 评估口径已镜像 gluonts 0.15.1 ev masked 语义（2026-11-26 口径波次 +
+    2026-11-28 masked 审计修正，细节见 evaluation 包文件头）：季节性查表 /
+    max_history=C 截断 insample / 池化 WQL / NaN 位置级掩蔽均与论文仓库
+    同栈同版本，口径性系统偏离已消除；
+  - 残余偏差来源 = 采样随机性（论文侧未设种子，本重构逐单元固定
+    sampling_seed）与小样本格（ETTh 每格仅 4 切片）；
+  - 核验判据 = 逐格相对偏差量级 + RAF/Base 方向一致性；
   - 论文 H∈{10,15} 的 config 未随仓库公开（公开 yaml 仅 H=20/H=5），
     按公开条目规则构造（prediction_length=H、offset=-H、max_history=C、
     num_rolls=1、distance=20 惰性）——规则唯一、无自由度。
@@ -198,6 +200,10 @@ PAPER_COLUMN = {
     "monash_m1_monthly": "M1 (M.)", "uber_tlc_daily": "Uber TLC", "monash_cif_2016": "CIF-2016",
 }
 METRICS = ("wQL", "MASE")   # 展示序：WQL 在前（与论文列序一致）
+# 论文行别名（行键决断 2026-11-28，NOTE §6.6）：论文 Table 行 "m"（作者称
+# Mini）实为 chronos-t5-tiny——核验层 tiny 行键 "t" 对照论文行键 "m"；
+# 真实 mini 行键 "m" 无论文对照（论文不含真实 mini 行），仅作审计对照。
+PAPER_ROW_ALIAS = {"t": "m"}
 # 各基准的数据集遍历序（Average 列 gmean 的分子序；与论文列序一致）
 PAPER_BENCH_DATASETS = {
     "b1": ["monash_weather", "monash_traffic", "ETTh", "monash_fred_md",
@@ -208,7 +214,11 @@ PAPER_BENCH_DATASETS = {
 
 
 def _model_key(model_id: str):
-    """model_id → 论文行前缀（m/b）；其余返回 None（论文矩阵外模型）。"""
+    """model_id → 行键（三模型同地位，NOTE §6.6 行键决断 2026-11-28）：
+    tiny→"t"（论文行 "m" 的真实底本）、mini→"m"（真实 mini，审计对照行）、
+    base→"b"；其余返回 None（论文矩阵外模型）。"""
+    if model_id.endswith("tiny"):
+        return "t"
     if model_id.endswith("mini"):
         return "m"
     if model_id.endswith("base"):
@@ -270,17 +280,23 @@ def verify_tables(records, benchmark, csv_path):
     rows = []
     done = missing = 0
     for ds in datasets:
-        for model in ("m", "b"):
+        for model in ("t", "m", "b"):
             for algo in ("RAF", "Base"):
                 row_key = f"{model}-{algo}"
+                note = ("  (真实 mini 审计对照：论文 m 行实为 tiny，对照见 t 行)"
+                        if model == "m" else "")
                 print(f"\n[{PAPER_COLUMN.get(ds, ds)}] {row_key} "
-                      f"(每格 = H{h_grid} 均值)")
+                      f"(每格 = H{h_grid} 均值){note}")
                 print(f"  {'C':>4} | {'WQL ours/paper(dev%)':^34} | "
                       f"{'MASE ours/paper(dev%)':^34} | slices")
                 for c in c_grid:
                     cell, n = aggregate_cell(units, ds, model, algo, c, h_grid)
-                    ref = paper_table.get((row_key, c), {}).get(ds)
-                    if cell is None or ref is None:
+                    if model == "m":
+                        ref = None     # 论文无真实 mini 行（论文 m 行实为 tiny）
+                    else:
+                        paper_row = PAPER_ROW_ALIAS.get(model, model)
+                        ref = paper_table.get((f"{paper_row}-{algo}", c), {}).get(ds)
+                    if cell is None:
                         missing += 1
                         print(f"  {c:>4} | {'— 缺失 —':^34} | "
                               f"{'—':^34} | {n}")
@@ -288,7 +304,16 @@ def verify_tables(records, benchmark, csv_path):
                     done += 1
                     cells = []
                     for m in METRICS:
-                        ours, paper = cell[m], ref[0] if m == "wQL" else ref[1]
+                        ours = cell[m]
+                        if ref is None:
+                            cells.append(f"{ours:.4f}/   —    (  —  )")
+                            rows.append({"dataset": PAPER_COLUMN.get(ds, ds),
+                                         "model": model, "algo": algo, "C": c,
+                                         "metric": m, "ours": round(ours, 6),
+                                         "paper": None, "rel_dev_pct": None,
+                                         "n_slices": n})
+                            continue
+                        paper = ref[0] if m == "wQL" else ref[1]
                         dev = (ours - paper) / paper * 100 if paper else float("nan")
                         cells.append(f"{ours:.4f}/{paper:.4f} ({dev:+.1f}%)")
                         rows.append({"dataset": PAPER_COLUMN.get(ds, ds), "model": model,
@@ -312,14 +337,18 @@ def verify_tables(records, benchmark, csv_path):
 def verify_average(records, benchmark):
     """Average 列复算：对每个 (模型, 算法行, C) 求跨数据集 gmean(RAF_d/Base_d)，
     ours 与 paper 各算一份并并排——对照论文 Table 1/2 的 Average 列
-    （口径 = compute_scores.py 的 agg_relative_score）。任一数据集格缺失
-    则该行标"—"（Average 语义要求全部数据集齐格）。"""
+    （口径 = compute_scores.py 的 agg_relative_score）。模型行 = t/b
+    （t 经 PAPER_ROW_ALIAS 对照论文行 m）；真实 mini 行（"m"）无论文对照，
+    不入 Average。任一数据集格缺失则该行标"—"（Average 语义要求全部
+    数据集齐格）。"""
     paper_table, h_grid, c_grid = PAPER_TABLES[benchmark]
     units, _ = collect_units(records)
     datasets = list(PAPER_BENCH_DATASETS[benchmark])
     print(f"\n===== {benchmark.upper()} Average 列（gmean_d(RAF_d/Base_d)，<1 = RAF 更优） =====")
-    for model in ("m", "b"):
-        print(f"  [{model}-RAF / {model}-Base]")
+    print("  (行 = t/b；m 行为真实 mini 审计对照，无论文行可对照，不入 Average)")
+    for model in ("t", "b"):
+        alias_note = "  (论文行别名 m=tiny)" if model == "t" else ""
+        print(f"  [{model}-RAF / {model}-Base]{alias_note}")
         print(f"  {'C':>4} | {'WQL ours':>9}{'paper':>8} | {'MASE ours':>10}{'paper':>8}")
         for c in c_grid:
             vals = {}
@@ -330,8 +359,9 @@ def verify_average(records, benchmark):
                     raf, _ = aggregate_cell(units, ds, model, "RAF", c, h_grid)
                     base, _ = aggregate_cell(units, ds, model, "Base", c, h_grid)
                     if src == "paper":
-                        pr = paper_table.get((f"{model}-RAF", c), {}).get(ds)
-                        pb = paper_table.get((f"{model}-Base", c), {}).get(ds)
+                        paper_model = PAPER_ROW_ALIAS.get(model, model)
+                        pr = paper_table.get((f"{paper_model}-RAF", c), {}).get(ds)
+                        pb = paper_table.get((f"{paper_model}-Base", c), {}).get(ds)
                         raf = {"wQL": pr[0], "MASE": pr[1]} if pr else None
                         base = {"wQL": pb[0], "MASE": pb[1]} if pb else None
                     if raf is None or base is None:
@@ -367,30 +397,32 @@ def _fake_record(ds, model_id, algo, c, h, mase, wql, n_slices):
 
 
 def selftest():
-    """无 GPU 自检：伪造 ETTh mini 双算法 × H 三格 × C 两格 → 聚合 + 对照。"""
+    """无 GPU 自检：伪造 ETTh tiny 双算法 × H 三格 × C 两格 → 聚合 + 对照
+    （t 行经 PAPER_ROW_ALIAS 对照论文 m-Base 数值，覆盖别名路径）。"""
     import random
     rng = random.Random(42)
     records = []
     base_map = {50: (0.148, 1.250), 75: (0.142, 1.369)}      # 论文 m-Base ETTh
     for c, (wql, mase) in base_map.items():
         for h in (10, 15, 20):
-            records.append(_fake_record("ETTh", "amazon/chronos-t5-mini",
+            records.append(_fake_record("ETTh", "amazon/chronos-t5-tiny",
                                         NO_RETRIEVAL_NAME, c, h,
                                         mase * (1 + rng.uniform(-0.1, 0.1)),
                                         wql * (1 + rng.uniform(-0.1, 0.1)), n_slices=4))
-            # RAF：基线值 ×0.85（模拟论文方向：RAF 更优）
-            records.append(_fake_record("ETTh", "amazon/chronos-t5-mini",
+            # t-RAF：基线值 ×0.85（模拟论文方向：RAF 更优）
+            records.append(_fake_record("ETTh", "amazon/chronos-t5-tiny",
                                         "naive_raf", c, h,
                                         mase * 0.85 * (1 + rng.uniform(-0.1, 0.1)),
                                         wql * 0.85 * (1 + rng.uniform(-0.1, 0.1)), n_slices=4))
-    records.append(_fake_record("ETTh", "amazon/chronos-t5-mini", NO_RETRIEVAL_NAME,
+    records.append(_fake_record("ETTh", "amazon/chronos-t5-tiny", NO_RETRIEVAL_NAME,
                                 50, 20, 9.9, 9.9, n_slices=1))       # 旧格式无 evaluation→被过滤
     records[0]["config"]["evaluation"].pop("num_rolls")              # 再造一条旧格式
-    print("========== 自检：聚合 + 逐格对照（伪造 ETTh mini 记录） ==========")
+    print("========== 自检：聚合 + 逐格对照（伪造 ETTh tiny 记录） ==========")
     verify_tables(records, "b1", csv_path=None)
     verify_average(records, "b1")
     print("\n自检要点：旧格式记录应被过滤（上方日志应有 skipped=1）；"
-          "C=50/75 两格应完成、C=100/150 缺失；RAF 行 dev 应显著为负（构造值低 15%）。")
+          "C=50/75 两格应完成、C=100/150 缺失；t 行 RAF dev 应显著为负"
+          "（构造值低 15%）；Average 列应出现 t 行（论文行别名 m=tiny）。")
 
 
 def main():
@@ -401,7 +433,13 @@ def main():
                         help="逗号分隔的数据集名子串过滤（如 ETTh / monash_fred_md,nn5）")
     parser.add_argument("--models", default="",
                         help="逗号分隔的模型名子串过滤（如 mini 或 base）")
-    parser.add_argument("--device", default="cuda", help="Chronos 推理设备（如 cuda:5）")
+    parser.add_argument("--device", default="cuda",
+                        help="单设备兼容参数（--devices 留空时生效；如 cuda:5）")
+    parser.add_argument("--devices", default="",
+                        help="多设备列表（逗号分隔，如 cuda:2,cuda:5,cuda:7；"
+                             "每设备一个 worker 进程，动态分发；留空 = 单设备 "
+                             "--device 路径。设备是执行资源不进身份牌——增减"
+                             "不影响判重与历史结果）")
     parser.add_argument("--lib-build-batch-size", type=int, default=256)
     parser.add_argument("--result-file", default="results/paper_reproduction/zeroshot.json",
                         help="结果文件（与主线共用；身份牌判重隔离）")
@@ -435,9 +473,23 @@ def main():
             unit.result_path = str(_resolve(unit.result_path))
         logger.info(f"论文矩阵（{args.benchmark}）：{len(units)} 单元 "
                     f"(num_rolls=1, distance=20, step_size 镜像原仓库=1)")
-        system_config = SystemConfig(
-            chronos_device=args.device,
-            lib_build_batch_size=args.lib_build_batch_size,
+        # 多卡执行拓扑（决断 2026-11-27）：--devices 逗号分隔透传（每设备一个
+        # spawn worker）；留空 = 单设备 --device 兼容路径（devices=None），行为
+        # 与多卡改造前逐字一致。设备是执行资源，不进身份牌。
+        devices = [d.strip() for d in args.devices.split(",") if d.strip()]
+        if devices:
+            system_config = SystemConfig(
+                devices=devices, chronos_device=devices[0],
+                lib_build_batch_size=args.lib_build_batch_size,
+            )
+        else:
+            system_config = SystemConfig(
+                chronos_device=args.device,
+                lib_build_batch_size=args.lib_build_batch_size,
+            )
+        logger.info(
+            f"系统参数: devices={system_config.devices or [system_config.chronos_device]}, "
+            f"lib_build_batch_size={system_config.lib_build_batch_size}"
         )
         manager = ExperimentManager(units, system_config)
         manager.run(skip=not args.force_rerun)

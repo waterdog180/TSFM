@@ -1,4 +1,4 @@
-# src/experiment/run_unit.py
+# src/rag_tsfm/experiment/run_unit.py
 """
 run_unit.py —— 最小实验单元的"测试引擎"（experiment 子包）
 ==========================================================
@@ -10,7 +10,8 @@ run_unit.py —— 最小实验单元的"测试引擎"（experiment 子包）
         构建检索管线（工厂统一分发，无分支）→ 建库触发（retrieval 管线
         prepare）→ 批检索（查询收集 + 一次批打分，retrieval 管线
         resolve_hits）→ 微批预测 → 反归一化 → 评估（消费组装完成的
-        TestSample）→ 聚合本次单元实验的结果 → 实验结果追加写入。
+        TestSample）→ 聚合本次单元实验的结果 → 返回完整结果 record
+        （纯函数化决断 2026-11-27：本文件只生产 record，落盘归编排层）。
   不做：
       - 数据集的读取、划分与生命周期（统一资源管理决断 2026-11-21：数据
         与模型同归 manager 生命周期管理并注入本文件，本文件零 IO）；
@@ -19,19 +20,24 @@ run_unit.py —— 最小实验单元的"测试引擎"（experiment 子包）
         对检索算法零分支、零感知）；
       - Chronos 模型的加载与生命周期管理（manager 职责）；
       - UnitConfig / SystemConfig 的定义（src/config；消费字段见"接口"一节）；
-      - 实验结果的存储与判重（src/result 子包）；
+      - 实验结果的存储与判重（src/result 子包）——落盘时机与并发安全归
+        编排层（record 返回后由 worker/编排侧经 store 的 flock 追加，
+        决断 2026-11-27）；
       - 批量实验编排与断点续跑（manager 模块的职责）。
 
 【核心函数】
   run_unit(unit_config, system_config, pipeline, data) -> dict
                             最小实验单元：三阶段测试闭环（预测/检索/评估
-                            串联），返回单元级聚合指标。
+                            串联），返回完整结果 record（身份牌快照 +
+                            逐切片充分统计量 + 单元级聚合指标）。
   _set_sampling_seed(seed)  预测前固定 Chronos 采样专属种子；
   _denormalize_predictions  采样分位数（归一化域）→ 真实尺度；
-  评估口径                  迁出至 src/evaluation（决断 2026-11-26：MASE/WQL
-                            的 gluonts 0.15.1 镜像口径——池化 WQL / pinball
-                            损失形 / seasonality 查表 / max_history=C 截断
-                            insample / 预测 NaN→0，细节见该包文件头）。
+  评估口径                  迁出至 src/evaluation（决断 2026-11-26 + masked
+                            语义修正 2026-11-28：MASE/WQL 的 gluonts 0.15.1 ev
+                            镜像口径——池化 WQL / pinball 损失形 / seasonality
+                            查表 / max_history=C 截断 insample / 标签与历史的
+                            NaN 位置级 masked 剔除 / 预测 NaN→0 于反归一化后，
+                            细节见该包文件头）。
 
 【接口】
   1. UnitConfig（src.config）：消费全量字段——data.*（C/H 等窗口几何，
@@ -57,7 +63,6 @@ import torch
 
 from rag_tsfm.config import UnitConfig, SystemConfig
 from rag_tsfm.evaluation import aggregate_unit_metrics, get_seasonality, slice_metric_terms
-from rag_tsfm.result import append_result
 from rag_tsfm.retrieval.factory import build_retrieval_pipeline
 
 logger = logging.getLogger(__name__)
@@ -82,18 +87,27 @@ def _denormalize_predictions(prediction: np.ndarray, mean: float, std: float) ->
 
     prediction 形状 (num_samples, H)；组装（assemble_context）用查询自身
     的 mean/std 做归一化，预测还原用同一组统计量反变换（论文口径——命中
-    片段的统计量绝不外溢到预测还原）。
+    片段的统计量绝不外溢到预测还原）。std 为含 1e-7 eps 的口径（与
+    assemble._zscore 的归一化分母对称——原仓库 mean_std_values 存的就是
+    含 eps 的 std，2026-11-28 审计修正）。尾部 NaN→0（镜像原仓库
+    denormalize_predictions 的 torch.nan_to_num(prediction, nan=0.0)
+    位置——affine 之后；2026-11-28 审计修正：旧实现置于反归一化之前，
+    NaN 统计量切片未按 0.0 计数而是以 NaN 毒化聚合层）。±inf 由默认
+    替换为 dtype 极值，numpy 与 torch 语义一致。
     """
-    return prediction * std + mean
+    return np.nan_to_num(prediction * std + mean, nan=0.0)
 
 
 def run_unit(unit_config: UnitConfig, system_config: SystemConfig, pipeline, data) -> dict:
-    """执行一个最小实验单元（测试引擎闭环），返回聚合后的单元级指标。
+    """执行一个最小实验单元（测试引擎闭环），返回完整结果 record（纯函数）。
 
     data 为 manager 预加载注入的 (train_seqs, valid_seqs, test_seqs)
     （实验只消费 train/test；valid 留给训练侧）——统一资源管理决断
     2026-11-21：数据与 pipeline 同层注入，本文件零 IO、零加载。
     失败即抛异常：批量层的失败隔离由 manager 承担（try 包裹 + 日志）。
+    返回的 record 含全量 UnitConfig 快照（身份牌）与逐切片充分统计量；
+    落盘由调用方（编排层）经 result.store 的 flock 追加执行（纯函数化
+    决断 2026-11-27：存储时机与并发安全归编排层，本文件不写盘）。
     """
     start_time = datetime.now().isoformat()
 
@@ -169,13 +183,10 @@ def run_unit(unit_config: UnitConfig, system_config: SystemConfig, pipeline, dat
         # 评估层是纯 numpy 数值计算——模型输出 → CPU numpy 的类型适配在
         # 本消费点完成（与输入侧 numpy→torch 适配对称，同属消费职责）。
         predictions = predictions.detach().cpu().numpy()
-        # 预测 NaN→0（决断 2026-11-26：镜像原仓库 denormalize_predictions
-        # 尾部的 torch.nan_to_num(prediction, nan=0.0)；±inf 由默认替换为
-        # dtype 极值，numpy 与 torch 语义一致）——NN5 等含缺失数据的
-        # 数据集由此恢复有限指标。
-        predictions = np.nan_to_num(predictions, nan=0.0)
         for i, sample in enumerate(batch):
-            # 按切片各自的 (mean, std) 反归一化（批内统计量互不污染）
+            # 按切片各自的 (mean, std) 反归一化（批内统计量互不污染）；
+            # 预测 NaN→0 在反归一化之后（2026-11-28 审计修正：镜像原仓库
+            # denormalize_predictions 的 nan_to_num 位置，见该函数 docstring）
             pred = _denormalize_predictions(predictions[i], sample.mean, sample.std)  # (num_samples, H)
             slice_terms.append({
                 "series_idx": sample.series_idx, "roll": sample.roll,
@@ -189,9 +200,10 @@ def run_unit(unit_config: UnitConfig, system_config: SystemConfig, pipeline, dat
     metrics, summary = aggregate_unit_metrics(slice_terms)
     logger.info(f"单元实验聚合结果: {metrics}")
 
-    # --- ⑦ 实验结果追加写入 -----------------------------------------------------
+    # --- ⑦ 组装实验结果 record（纯函数出口，落盘归编排层） ----------------------
     # 列表形态：每条记录自带全量 UnitConfig 快照（身份牌）+ 逐切片充分统计量；
-    # 重新格式化由后续数据处理程序完成（result 子包，滞后）。
+    # 调用方（worker/编排侧）经 result.store 的 flock 追加落盘（决断
+    # 2026-11-27）；重新格式化由后续数据处理程序完成（result 子包，滞后）。
     record = {
         "timestamp": datetime.now().isoformat(),
         "dataset": unit_config.data.dataset_name,
@@ -204,6 +216,5 @@ def run_unit(unit_config: UnitConfig, system_config: SystemConfig, pipeline, dat
         "summary": summary,                               # 逐切片比值分布（诊断）
         "slice_results": slice_terms,                     # 逐切片充分统计量（B1 决断 2026-11-26）
     }
-    append_result(unit_config.result_path, record)
 
-    return metrics
+    return record

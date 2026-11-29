@@ -1,4 +1,4 @@
-# src/retrieval/algorithm/naive_raf/algorithm.py
+# src/rag_tsfm/retrieval/algorithm/naive_raf/algorithm.py
 """
 naive_raf/algorithm.py —— Naive RAF：Chronos 编码器嵌入 + 逐 token L2 检索
 ==========================================================================
@@ -52,6 +52,7 @@ import torch
 from ..base import RetrievalAlgorithmBase
 from ...windows import enumerate_library_windows
 from ...library import CandidateWindows
+from .progress import ChunkedProgress
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +125,10 @@ class NaiveRafAlgorithm(RetrievalAlgorithmBase):
         if not refs:
             raise ValueError("训练库为空：没有任何可枚举的候选窗口（检查数据集与 Cr/Hr 配置）")
 
-        logger.info(f"naive_raf 库窗口枚举完成: {len(refs)} 个窗口 ")
+        logger.info(
+            f"naive_raf 库窗口枚举完成（零驻留）: {len(refs)} 个窗口 "
+            f"(不预嵌——检索期现切现嵌现销, 内存峰值 O(块))"
+        )
         return CandidateWindows(refs=refs)
 
     # ------------------------------------------------------------------
@@ -201,6 +205,14 @@ class NaiveRafAlgorithm(RetrievalAlgorithmBase):
 
         # ③ 零驻留流式攒块：全局对齐微批嵌入 → 块边界攒齐打分现销
         started = time.perf_counter()
+        # 进度行（仅 log 行为）：非 tty / RAF_PROGRESS_LINES=0 时降级为原日志。
+        # 标签取 tokenizer.device（__post_init__ 同步的模型落位设备，含编号）——
+        # ChronosPipeline 本体无 .device 属性，V2e 误取默认值只显示 [cuda]。
+        progress = ChunkedProgress.create(
+            logger,
+            str(getattr(getattr(self._pipeline, "tokenizer", None), "device", None)
+                or "cuda"),
+        )
         n_blocks = math.ceil(n / block_size)
         done_blocks = 0
         buf, buf_len = [], 0        # 当前块的嵌入行（GPU 视图，攒齐即打分）
@@ -229,16 +241,15 @@ class NaiveRafAlgorithm(RetrievalAlgorithmBase):
                     done_blocks += 1
                     buf, buf_len = [], 0
                     del block
-                    if done_blocks % 500 == 0:
-                        logger.info(
-                            f"naive_raf 检索进度: 块 {done_blocks}/{n_blocks}"
-                        )
+                    progress.block_done(done_blocks, n_blocks)
             del chunk_emb   # 已消费行入块（视图持有所需部分），即时释放本地引用
         if buf_len:         # 末块不足 block_size
             block = buf[0] if len(buf) == 1 else torch.cat(buf, dim=0)
             self._score_block(block, next_flush, q_emb, q_group, best_dist, best_idx)
             done_blocks += 1
             del block
+            progress.block_done(done_blocks, n_blocks)
+        progress.finish()
 
         elapsed = time.perf_counter() - started
         logger.info(

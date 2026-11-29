@@ -1,4 +1,4 @@
-# src/retrieval/assemble.py
+# src/rag_tsfm/retrieval/assemble.py
 """
 assemble.py —— 共享拼接协议：归一化 → 连续性对齐 → 拼接（RAF 核心口径）
 ======================================================================
@@ -11,9 +11,16 @@ assemble.py —— 共享拼接协议：归一化 → 连续性对齐 → 拼接
     transforms.normalize_context 的口径）；
   - 归一化统计量取"查询自身"：命中片段的统计量只参与拼接期归一化，
     绝不外溢到预测还原（论文口径——预测用查询的统计量反归一化）；
-  - eps 口径对齐原仓库 transforms：std = sqrt(mean((x-mean)^2)) + 1e-7
-    （本重构数据域为干净序列数组，原仓库的 NaN mask 分支暂不引入；
-    eps/细节与原仓库 gluonts 的对拍仍待，见 TODO）；
+  - **NaN mask 分支（2026-11-28 B1 审计补齐）**：镜像原仓库
+    normalize_context/augment 的 `mask = ~torch.isnan(...)` 口径——统计量
+    只取非 NaN 位置，NaN 位置在归一化输出中保留（原样传给 Chronos 的
+    attention mask，部分上下文照常预测）；连续性对齐锚点取查询归一化后
+    的**首个非 NaN 值**（全 NaN 兜底 0）。此前朴素 mean/std 会被单个 NaN
+    毒化整窗（NN5/Covid 预测报废的根源）；
+  - eps 口径对齐原仓库 transforms：std = sqrt(mean((x−mean)²)) + 1e-7
+    进分母，且 _zscore **返回含 eps 的 std**（原仓库 mean_std_values 存的
+    就是含 eps 的 std，denormalize 用它对称还原——2026-11-28 审计修正，
+    此前反归一化用裸 std，与归一化分母不对称）；
   - 多命中（top_k > 1）按论文 D.3 拼接全部命中段；原仓库 TSFM 为逐点
     平均并自注为已知偏差——k=1 时两者等价，本重构取拼接口径。
 """
@@ -85,14 +92,23 @@ def build_segment_markers(head_len, head_value_mode, tail_len, tail_value_mode) 
 
 
 def _zscore(x: np.ndarray) -> tuple:
-    """实例归一化原语：沿时间轴零均值单位方差。
+    """实例归一化原语（原仓库 normalize_context/augment 逐行镜像，含 NaN mask）。
 
-    返回（归一化序列, mean, std）；eps 保护零方差退化序列。
-    TODO：eps 取值与归一化细节与原仓库 gluonts 口径对拍后定稿。
+    统计量只取非 NaN 位置（原仓库 `mask = ~torch.isnan(...)` 口径——
+    2026-11-28 审计补齐）；std = sqrt(mean((x−mean)²)) + 1e-7 进分母，
+    且**返回含 eps 的 std**（原仓库 mean_std_values 即含 eps 的 std，
+    反归一化对称还原）；NaN 位置在归一化输出中保留（原样进入 Chronos
+    的 attention mask）。全 NaN 输入 → mean/std = NaN（原仓库同行为，
+    无兜底；下游反归一化 NaN→0 消费）。
     """
-    mean = float(np.mean(x))
-    std = float(np.std(x))
-    return (x - mean) / (std + 1e-7), mean, std
+    valid = ~np.isnan(x)
+    if valid.any():
+        mean = float(x[valid].mean())
+        std = float(np.sqrt(((x[valid] - mean) ** 2).mean())) + 1e-7
+    else:
+        mean = float("nan")
+        std = float("nan")
+    return (x - mean) / std, mean, std
 
 
 def assemble_context(query_window, hit_windows: list,
@@ -122,12 +138,21 @@ def assemble_context(query_window, hit_windows: list,
     q = np.asarray(query_window, dtype=np.float64)
     q_norm, mean, std = _zscore(q)
 
+    # 连续性对齐锚点（原仓库口径，2026-11-28 审计补齐 NaN 分支）：
+    # 查询归一化后的首个非 NaN 值（np.isnan(q_norm[0]) 时向后找第一个
+    # 有限值）；全 NaN 兜底 0（原仓库 `if torch.isnan(all): 0`）
+    valid_q = ~np.isnan(q_norm)
+    if valid_q.any():
+        context_start = float(q_norm[np.argmax(valid_q)])
+    else:
+        context_start = 0.0
+
     pieces = []
     for hit in hit_windows:
         h = np.asarray(hit, dtype=np.float64)
         h_norm, _, _ = _zscore(h)
-        # 平移对齐：命中片段整体加 (查询首值 - 命中末值)
-        pieces.append(h_norm + (q_norm[0] - h_norm[-1]))
+        # 平移对齐：命中片段整体加 (查询锚点 - 命中末值)
+        pieces.append(h_norm + (context_start - h_norm[-1]))
 
     if not pieces:
         return q_norm, mean, std
