@@ -24,12 +24,14 @@ model_factory.py —— 训练侧网络族分发（族名 → 算法子包 model
 import logging
 
 from rag_tsfm.retrieval.algorithm.cnn.model import WindowEncoder, build_encoder as _build_cnn
+from rag_tsfm.retrieval.algorithm.transformer.model import build_encoder as _build_transformer
 
 logger = logging.getLogger(__name__)
 
 # 网络族登记表（族名 = 算法子包名 = checkpoint 分级路径 level-2）
 _MODEL_BUILDERS = {
     "cnn": _build_cnn,
+    "transformer": _build_transformer,
 }
 
 

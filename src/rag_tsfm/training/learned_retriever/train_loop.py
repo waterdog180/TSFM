@@ -41,6 +41,7 @@ import torch.nn.functional as F
 
 from ..checkpoint_store import save_checkpoint
 from .model_factory import build_window_encoder
+from .train_config import encoder_build_params
 from .sample_generator import (
     PoolSamples,
     ValidSamples,
@@ -143,8 +144,9 @@ def train_one(config: TrainingConfig, data: tuple, device_str: str,
                          f"——无法构成 in-batch 负样本，检查数据与 C/H 配置")
 
     # --- ② 编码器构建（model_factory 按网络族名分发；未知名 fail-loud） ------
-    encoder = build_window_encoder(config.encoder,
-                                   embedding_dim=config.embedding_dim)
+    # 结构参数经 encoder_build_params 按族映射（决断 2026-11-30：各族词汇
+    # 各自映射——cnn=channels/kernel_size，transformer=d_model/nhead/...）。
+    encoder = build_window_encoder(config.encoder, **encoder_build_params(config))
     encoder = encoder.to(device)
     optimizer = torch.optim.Adam(encoder.parameters(), lr=config.learning_rate)
 

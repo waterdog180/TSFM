@@ -13,9 +13,12 @@ cnn 子包 —— CNN 检索器（可学习 dense retriever，第 1 个网络族
                  ——训练栈（training/learned_retriever）与推理侧共用的
                  单一事实来源
   algorithm.py   检索算法接口（RetrievalAlgorithmBase 协议实现 + 推理期
-                 权重加载调用）——TODO B 后续阶段实现，届时经
-                 retrieval/factory.py 显式登记
+                 checkpoint 加载调用）——经 retrieval/factory.py 显式登记
+                 （注册名 "cnn" = 训练侧 TrainingConfig.encoder 族名，
+                 两侧同源）
 """
+from .algorithm import CnnRafAlgorithm, CnnRafConfig
 from .model import CnnWindowEncoder, WindowEncoder, build_encoder
 
-__all__ = ["CnnWindowEncoder", "WindowEncoder", "build_encoder"]
+__all__ = ["CnnRafAlgorithm", "CnnRafConfig", "CnnWindowEncoder",
+           "WindowEncoder", "build_encoder"]

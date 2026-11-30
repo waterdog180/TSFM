@@ -22,8 +22,9 @@ model.py —— CNN 检索器的网络定义（算法子包内，训练与推理
   跨族分发（training/learned_retriever/model_factory）、检索逻辑
   （algorithm.py）、checkpoint 字节级 IO（training/checkpoint_store）。
 
-【协议 WindowEncoder】（当前唯一实现者为 CNN 族，协议就近定义——出现
-  第二个网络族时再评估上提共享）
+【协议 WindowEncoder】（已上提共享基座 algorithm/encoder_base.py——
+  决断 2026-11-30：第二个网络族 transformer 出现，协议归基座、跨族
+  共享；本文件 re-export 维持引用面兼容）
   - embed(windows) -> (B, d)：输入原始尺度窗口 (B, T)（查询=C 段、候选=
     前缀 Cr 段共用同一编码器——共享塔）；内部完成实例归一化（有限位置
     统计，镜像 assemble._zscore 口径；CNN 无 attention mask 机制，非有限
@@ -36,32 +37,17 @@ model.py —— CNN 检索器的网络定义（算法子包内，训练与推理
 """
 
 import logging
-from abc import ABC, abstractmethod
 from typing import Dict
 
 import torch
 import torch.nn as nn
 
+# WindowEncoder 协议已上提共享基座（决断 2026-11-30：第二个网络族
+# transformer 出现，跨族不再从本文件 import 协议——本文件仅 re-export
+# 维持既有 `cnn.model import WindowEncoder` 引用面兼容）。
+from ..encoder_base import WindowEncoder
+
 logger = logging.getLogger(__name__)
-
-
-class WindowEncoder(nn.Module, ABC):
-    """窗口编码器最小协议（查询/候选共享塔）：原始窗口 → 未归一化嵌入。
-
-    统一构造约定：各族编码器必须接受 embedding_dim 关键字参数（训练侧
-    分发入口的公共参数——嵌入维度 d 是检索库低维驻留的公共量纲，各族
-    其余规模参数自定）。"""
-
-    @abstractmethod
-    def embed(self, windows: torch.Tensor) -> torch.Tensor:
-        """(B, T) 原始尺度浮点窗口 → (B, d) 嵌入（未归一化）。
-
-        T 可变（查询 C 段 / 候选 Cr 前缀段共用；当前口径 Cr==C）。"""
-
-    @abstractmethod
-    def hparams(self) -> Dict:
-        """结构超参快照（checkpoint meta identity 的网络结构部分；
-        JSON 可序列化——list/int/float/str）。"""
 
 
 class CnnWindowEncoder(WindowEncoder):
@@ -69,13 +55,15 @@ class CnnWindowEncoder(WindowEncoder):
     → 线性投影。
 
     输入 (B, T) 原始尺度浮点窗口；构造参数 = 网络规模/层数控制
-    （决断 2026-11-30：channels 长度即卷积层数、元素即各层宽度，
-    kernel_size 为卷积核宽——均为模块构造缺省，经 hparams() 进
-    checkpoint 身份；训练期如需配置面暴露再提升为 TrainingConfig 字段）。
-    """
+    （channels 长度即卷积层数、元素即各层宽度，kernel_size 为卷积核宽）
+    ——已提升为 TrainingConfig 配置面字段（决断 2026-11-30 用户指令
+    "加大规模与深度"：缺省 (32,64,128)×3 层 → **(64,128,256,256)×4 层**，
+    参数量 ~6 万 → ~55 万 ≈ 9×），经 hparams() 进 checkpoint 身份；
+    首轮小模型形态以显式参数复现（channels=32,64,128 + variant=""，
+    见 TrainingConfig.variant）。"""
 
     def __init__(self, embedding_dim: int = 64,
-                 channels=(32, 64, 128), kernel_size: int = 5):
+                 channels=(64, 128, 256, 256), kernel_size: int = 5):
         super().__init__()
         self.embedding_dim = int(embedding_dim)
         self.channels = tuple(int(c) for c in channels)
@@ -115,7 +103,7 @@ class CnnWindowEncoder(WindowEncoder):
                 "embedding_dim": self.embedding_dim}
 
 
-def build_encoder(embedding_dim: int = 64, channels=(32, 64, 128),
+def build_encoder(embedding_dim: int = 64, channels=(64, 128, 256, 256),
                   kernel_size: int = 5) -> CnnWindowEncoder:
     """CNN 族编码器构造入口（本族唯一构造面，参数 = 网络规模/层数控制）。
 

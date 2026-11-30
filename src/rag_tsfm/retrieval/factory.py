@@ -1,4 +1,4 @@
-# src/retrieval/factory.py
+# src/rag_tsfm/retrieval/factory.py
 """
 factory.py —— 检索管线统一工厂（retrieval 子包唯一对外入口）
 ============================================================
@@ -15,8 +15,8 @@ factory.py —— 检索管线统一工厂（retrieval 子包唯一对外入口�
     类型不符 / no_retrieval 携带非 None 配置 / 检索算法缺 top_k → 直接报错；
   - 窗口几何双轨：本工厂入参的 context_length / prediction_length 是数据域
     C/H（DataConfig，测试流生产）；检索窗口几何 Cr/Hr 读自 RetrievalConfig
-    的同名字段，注入管线透传算法建库——当前算法要求 Cr == C（naive_raf 内
-    校验，不等长处理机制 TODO），拆分为适配未来算法预留；
+    的同名字段，注入管线透传算法建库——当前算法要求 Cr == C（naive_raf /
+    cnn 内校验，不等长处理机制 TODO），拆分为适配未来算法预留；
   - algorithm_config_cls(name)：注册表查询入口，供 config.loader 动态发现
     算法配置类（镜像原仓库"config_loader 经注册表动态发现"；依赖方向
     config → retrieval 单向，本包不 import config）。
@@ -31,6 +31,8 @@ from .assemble import build_segment_markers
 from .algorithm.no_retrieval import NoRetrievalAlgorithm, NO_RETRIEVAL_NAME
 from .algorithm.random import RandomRetrievalAlgorithm, RandomRetrievalConfig
 from .algorithm.naive_raf import NaiveRafAlgorithm, NaiveRafConfig
+from .algorithm.cnn import CnnRafAlgorithm, CnnRafConfig
+from .algorithm.transformer import TransformerRafAlgorithm, TransformerRafConfig
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +49,8 @@ _REGISTRY: dict[str, _AlgorithmSpec] = {
     NO_RETRIEVAL_NAME: _AlgorithmSpec(config_cls=None, build_fn=NoRetrievalAlgorithm.build),
     "random_retrieval": _AlgorithmSpec(config_cls=RandomRetrievalConfig, build_fn=RandomRetrievalAlgorithm.build),
     "naive_raf": _AlgorithmSpec(config_cls=NaiveRafConfig, build_fn=NaiveRafAlgorithm.build),
+    "cnn": _AlgorithmSpec(config_cls=CnnRafConfig, build_fn=CnnRafAlgorithm.build),
+    "transformer": _AlgorithmSpec(config_cls=TransformerRafConfig, build_fn=TransformerRafAlgorithm.build),
 }
 
 
@@ -83,6 +87,14 @@ def build_retrieval_pipeline(
     spec = _REGISTRY.get(name)
     if spec is None:
         raise ValueError(f"检索算法 '{name}' 尚未注册，当前支持: {sorted(_REGISTRY)}")
+
+    # 候选时间过滤开关（TODO-F 质疑性实验预留，2026-11-28）：逻辑后置开发，
+    # 非 None 一律构建期拦截（不带病进建库，镜像工厂校验惯例）
+    time_filter = getattr(retrieval_config, "time_filter", None)
+    if time_filter is not None:
+        raise ValueError(
+            f"RetrievalConfig.time_filter='{time_filter}' 的过滤逻辑尚未实现"
+            "（TODO-F 后置开发；当前仅支持 None = 不过滤）")
 
     # 算法配置校验（fail-loud）
     if spec.config_cls is None:

@@ -1,7 +1,7 @@
 # src/rag_tsfm/evaluation/metrics.py
 """
-metrics.py —— MASE / WQL 的 gluonts 0.15.1 ev API 镜像口径（masked 语义修正版）
-================================================================================
+metrics.py —— MASE / WQL / MAE 的 gluonts 0.15.1 ev API 镜像口径（masked 语义修正版）
+====================================================================================
 
 【镜像来源】论文仓库评估 = gluonts ev API（run_chronos.py: evaluate_forecasts(
     forecasts, test_data, metrics=[MASE(), MeanWeightedSumQuantileLoss(0.1..0.9)])）：
@@ -26,18 +26,33 @@ metrics.py —— MASE / WQL 的 gluonts 0.15.1 ev API 镜像口径（masked 语
   - quantile_loss(q) = Σ_t 2·|(y−q̂_t)·(1{q̂_t≥y} − q)|（pinball α 加权；
       分位预测 q̂_t = np.quantile(samples, q, axis=0)，与
       SampleForecast.quantile 逐位一致）；
+  - MAE = Σ有效位置 |y − q̂₀.₅| / Σ有效位置数（决断 2026-11-29，用户采纳；
+      gluonts ev MAE()[0.5] 的 masked Mean 口径镜像 = 跨全实例×全位置的
+      未掩码绝对误差池化均值，与 MASE 分子同源但取**和**而非均值+分母）。
+      定位：绝对量纲读数（原始单位、无基线、无归一），与 MASE（季节基线
+      相对量）/ wQL（分布质量、|y| 归一相对量）互补——TODO B 核心命题
+      "检索准 ≠ 对 Chronos 有帮助"的最终误差读数：MASE 的改善会被分母
+      （季节基线强度）稀释或放大，wQL 评的是分布形状，MAE 的臂间差
+      直接就是"检索增强把绝对误差降了多少"；
   - 预测侧 NaN→0 在消费点（run_unit._denormalize_predictions 尾部，镜像
     原仓库 denormalize_predictions）——进本模块的 samples 恒有限。
 
-【充分统计量设计】（B1 决断 2026-11-26 + masked 修正 2026-11-28）
-  逐切片存 {series_idx, roll, mase_num, mase_den, wql_num[], abs_y_sum}：
+【充分统计量设计】（B1 决断 2026-11-26 + masked 修正 2026-11-28
+  + MAE 两字段扩展 2026-11-29）
+  逐切片存 {series_idx, roll, mase_num, mase_den, wql_num[], abs_y_sum,
+  mae_num_sum, mae_n_valid}：
   - mase_num  有效标签位置的 mean|y − q̂₀.₅|（标签全无效 → nan）
   - mase_den  有效差分对的 seasonal_error（过去全无效 → nan；常数历史 → 0）
   - wql_num   有效标签位置的逐分位 pinball 和（全无效 → 0.0，masked 求和）
   - abs_y_sum 有效标签位置的 Σ|y|（全无效 → 0.0）
+  - mae_num_sum 有效标签位置的 Σ|y − q̂₀.₅|（MAE 分子；全无效 → 0.0，
+    masked 求和语义，与 mase_num 同源不同聚）
+  - mae_n_valid  有效标签位置数（MAE 分母；聚合层池化 Σ/Σ）
   聚合层按 masked 语义剔除/池化。**旧记录的充分统计量是 NaN 毒化口径，
   不可与新口径混算**：NaN 受影响数据集（NN5/Covid/Weather）需 --force-rerun
   重跑后统一口径（无 NaN 数据集的新旧差异仅 denorm eps 项，<1e-6 相对量级）。
+  MAE 两字段为**追加式扩展**：旧记录缺这两字段 → 空缺容忍（聚合层跳过，
+  不作 0 贡献以免偏置；部分覆盖时警告备案），MASE/wQL 不受影响。
 
 【已废除的旧口径】
   - max(Σ|y|, 1e-10) 除零兜底（全零真值切片被乘成 ~1e10，爆炸根源）；
@@ -47,9 +62,12 @@ metrics.py —— MASE / WQL 的 gluonts 0.15.1 ev API 镜像口径（masked 语
     审计定案为镜像对象错误**：gluonts ev 的真实行为是 masked 位置级剔除。
 """
 
+import logging
 from typing import Dict, List
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 def _pinball_sum(y: np.ndarray, q_hat: np.ndarray, q: float) -> float:
@@ -71,12 +89,15 @@ def slice_metric_terms(prediction_samples: np.ndarray, ground_truth: np.ndarray,
     seasonal_error 剔除。
 
     返回 {
-      "mase_num":  有效位置的 mean|y − q̂₀.₅|（MASE 分子；全无效 → nan）
-      "mase_den":  seasonal_error(insample, seasonality)（MASE 分母；
-                   全无效过去 → nan，常数历史 → 0）
-      "wql_num":   [Σ有效位置 pinball_q(y, q̂_t) for q in quantiles]
-                   （全无效 → 0.0，masked 求和语义）
-      "abs_y_sum": Σ有效位置 |y|（WQL 池化分母的分片；全无效 → 0.0）
+      "mase_num":    有效位置的 mean|y − q̂₀.₅|（MASE 分子；全无效 → nan）
+      "mase_den":    seasonal_error(insample, seasonality)（MASE 分母；
+                     全无效过去 → nan，常数历史 → 0）
+      "wql_num":     [Σ有效位置 pinball_q(y, q̂_t) for q in quantiles]
+                     （全无效 → 0.0，masked 求和语义）
+      "abs_y_sum":   Σ有效位置 |y|（WQL 池化分母的分片；全无效 → 0.0）
+      "mae_num_sum": Σ有效位置 |y − q̂₀.₅|（MAE 分子；全无效 → 0.0，
+                     masked 求和语义；2026-11-29 MAE 扩展追加字段）
+      "mae_n_valid": 有效标签位置数（MAE 分母；聚合层池化 Σ/Σ）
     }
     """
     y = np.asarray(ground_truth, dtype=np.float64)
@@ -87,9 +108,12 @@ def slice_metric_terms(prediction_samples: np.ndarray, ground_truth: np.ndarray,
     point = np.quantile(samples, 0.5, axis=0)
 
     if valid.any():
-        mase_num = float(np.mean(np.abs(y[valid] - point[valid])))
+        abs_err = np.abs(y[valid] - point[valid])
+        mase_num = float(np.mean(abs_err))
+        mae_num_sum = float(np.sum(abs_err))       # 与 mase_num 同源，取和
     else:
         mase_num = float("nan")        # 全无效标签 → 实例整体 masked
+        mae_num_sum = 0.0              # masked 求和语义：全无效 → 0 贡献
 
     from .seasonality import seasonal_error
     mase_den = seasonal_error(np.asarray(insample, dtype=np.float64), seasonality)
@@ -104,18 +128,24 @@ def slice_metric_terms(prediction_samples: np.ndarray, ground_truth: np.ndarray,
     abs_y_sum = float(np.sum(np.abs(y[valid]))) if valid.any() else 0.0
 
     return {"mase_num": mase_num, "mase_den": mase_den,
-            "wql_num": wql_num, "abs_y_sum": abs_y_sum}
+            "wql_num": wql_num, "abs_y_sum": abs_y_sum,
+            "mae_num_sum": mae_num_sum, "mae_n_valid": int(valid.sum())}
 
 
 def aggregate_unit_metrics(slice_terms: List[Dict]) -> tuple:
-    """单元级聚合（论文口径 metrics + 诊断 summary）。
+    """单元级聚合（论文口径 metrics + MAE 扩展 + 诊断 summary）。
 
-    metrics（论文口径，gluonts ev masked 语义逐位镜像）：
+    metrics：
       MASE = 有效切片（den>0 且两侧有限）的 num/den 均值——np.ma 除零
              自动 mask 的等价剔除；全无效 → nan（与 gluonts 全掩码一致）；
       wQL  = mean_q( nansum_slices(wql_num_q) / nansum_slices(abs_y_sum) )
              ——WeightedSum 池化（无效切片以 0 贡献进出两侧，等价于
-             位置级 masked 求和）；分母 0 → nan（gluonts 掩码除法镜像）。
+             位置级 masked 求和）；分母 0 → nan（gluonts 掩码除法镜像）；
+      MAE  = Σ切片 mae_num_sum / Σ切片 mae_n_valid（决断 2026-11-29：
+             gluonts ev MAE[0.5] masked Mean 口径镜像——位置池化均值）。
+             **旧记录空缺容忍**：缺 mae 字段的记录不参与分子分母（不作
+             0 贡献以免偏置）；部分覆盖 → 警告备案；全空缺 → nan
+             （metrics 形状不变，下游 .get 消费）。
     summary（诊断，非论文口径）：有效切片的逐切片比值分布 mean/std/n。
     """
     if not slice_terms:
@@ -138,6 +168,22 @@ def aggregate_unit_metrics(slice_terms: List[Dict]) -> tuple:
             np.full(pooled_num.shape, np.nan)
         wql = float(np.mean(wql_pooled))
 
+        # MAE 池化（决断 2026-11-29；旧记录空缺容忍见 docstring）
+        have_mae = [("mae_num_sum" in t) and ("mae_n_valid" in t)
+                    for t in slice_terms]
+        if any(have_mae):
+            if not all(have_mae):
+                logger.warning(
+                    f"MAE 充分统计量部分覆盖: {sum(have_mae)}/{len(slice_terms)} "
+                    "切片含 mae 字段（旧记录空缺容忍——缺字段切片不参与 "
+                    "MAE 分子分母；MASE/wQL 不受影响）")
+            mae_num = np.array([t["mae_num_sum"] for t, ok in zip(slice_terms, have_mae) if ok])
+            mae_cnt = np.array([t["mae_n_valid"] for t, ok in zip(slice_terms, have_mae) if ok])
+            total = float(mae_cnt.sum())
+            mae = float(mae_num.sum() / total) if total > 0 else float("nan")
+        else:
+            mae = float("nan")
+
         # 诊断摘要：有效切片的逐切片比值分布（供分析层对照，非论文口径）
         fin = np.isfinite(ratios) & (den > 0)
         slice_wql = np.full(len(slice_terms), np.nan)
@@ -156,4 +202,4 @@ def aggregate_unit_metrics(slice_terms: List[Dict]) -> tuple:
                     "n": int(np.isfinite(slice_wql).sum())},
         }
 
-    return {"MASE": mase, "wQL": wql}, summary
+    return {"MASE": mase, "wQL": wql, "MAE": mae}, summary

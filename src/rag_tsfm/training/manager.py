@@ -63,7 +63,9 @@ from .checkpoint_store import (
     meta_identity,
     read_meta,
 )
+from .checkpoint_store import identity_compatible
 from .learned_retriever.model_factory import build_window_encoder
+from .learned_retriever.train_config import encoder_build_params
 from .learned_retriever.train_config import TrainingConfig
 from .learned_retriever.train_loop import train_one
 
@@ -215,15 +217,16 @@ class TrainingManager:
             if skip and ckpt_file.exists():
                 meta = read_meta(self.checkpoints_root, rel)
                 expected = meta_identity(
-                    config,
-                    build_window_encoder(
-                        config.encoder,
-                        embedding_dim=config.embedding_dim).hparams())
-                if meta.get("identity") != expected:
+                    config, build_window_encoder(
+                        config.encoder, **encoder_build_params(config)).hparams())
+                if not identity_compatible(meta.get("identity"), expected):
                     raise ValueError(
                         f"checkpoint 身份碰撞: {ckpt_file.parent} 已存在**不同配置**"
-                        f"的训练产物（meta 身份 ≠ 当前作业配置）——更换身份轴"
-                        f"（如 --train-seed）或显式删除旧目录后重试")
+                        f"的训练产物（meta 身份 ≠ 当前作业配置，绝不静默覆盖）"
+                        f"——不同参数集用 --variant 区分轮次并存（如 "
+                        f"--variant large_lr1e4，checkpoint 落独立目录互不干扰），"
+                        f"或 --train-seed 换种子轴；确认弃用旧产物才可显式删除"
+                        f"旧目录后重试")
                 logger.info(
                     f"[{idx}] 跳过已完成训练: {rel}（同身份 checkpoint 已存在，"
                     f"--force-rerun 可强制重训）")

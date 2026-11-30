@@ -73,7 +73,9 @@ class RetrievalConfig:
     库窗口 = Cr + Hr，其中 Cr 为相似度输入段（库前缀嵌入与查询上下文
     比对）、Hr 为命中交付的"未来"段；与 DataConfig 的待预测 C/H 解耦。
     """
-    name: str                                 # 分发依据：no_retrieval / random_retrieval / naive_raf
+    name: str                                 # 分发依据：no_retrieval / random_retrieval /
+                                              #   naive_raf / cnn（= 训练侧网络族名，
+                                              #   训练与推理两侧同源）
     top_k: Optional[int] = None               # 每查询检索条数（自原仓库每算法 top_n 上提）
     context_length: Optional[int] = None      # Cr：检索窗口上下文段（相似度输入长度）
     prediction_length: Optional[int] = None   # Hr：检索窗口未来段（命中交付长度）
@@ -134,7 +136,12 @@ class UnitConfig:
     data: DataConfig
     chronos: ChronosConfig
     retrieval: RetrievalConfig
-    result_path: str                     # 结果追加写入目标（JSON 列表文件）
+    result_path: str                     # 分级 result 根目录地址（layout 解算
+                                         #   <root>/<数据集>/<模型>/<算法>/units.json，
+                                         #   见 result/layout.py）。执行存储资源，
+                                         #   随身份牌走——同一实验族内必须恒定
+                                         #   （判重一致性依赖此纪律）；更换 root
+                                         #   不搬移已有记录（运维自查）
     algorithm: Optional[object] = None   # 算法独立配置槽位（类型由工厂校验；
                                          #   no_retrieval 时为 None）
     evaluation: EvaluationConfig = field(default_factory=EvaluationConfig)

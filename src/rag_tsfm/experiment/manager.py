@@ -101,7 +101,7 @@ from rag_tsfm.config import UnitConfig, SystemConfig
 from rag_tsfm.data.data_loader import load_data, SPLIT_METHOD_TEMPORAL
 from rag_tsfm.models.loader import load_pipeline          # 单一消费面薄封装
 from rag_tsfm.experiment.run_unit import run_unit
-from rag_tsfm.result import append_result, filter_duplicates
+from rag_tsfm.result import append_result, filter_duplicates, layout
 
 logger = logging.getLogger(__name__)
 
@@ -246,7 +246,7 @@ def _worker_run_unit(payload) -> tuple:
         data = _worker_get_data(unit_config)
         pipeline = _worker_get_pipeline(unit_config)
         record = run_unit(unit_config, _WORKER["system_config"], pipeline, data)
-        append_result(unit_config.result_path, record)
+        append_result(layout.units_path(unit_config), record)
         logger.info(f"{tag} 实验完成")
         return (idx, True, "")
     except Exception as e:
@@ -351,13 +351,14 @@ class ExperimentManager:
         succeeded = failed = 0
 
         # --- 段 ①：判重预筛（原段①挪出执行循环，一次性完成） ---------------
-        # 按 result_path 分组批量判重：同一结果文件只读一次（逐单元调用会在
-        # 大文件上产生 单元数 × 全文件解析 的开销）。
+        # 按解算叶子路径分组批量判重：同一结果文件只读一次（逐单元调用会在
+        # 大文件上产生 单元数 × 全文件解析 的开销）。分级布局下路径由
+        # layout.units_path 按身份解算（result_path = 分级根目录）。
         skipped = 0
         dup = set()
         by_path: dict = {}
         for idx, unit_config in enumerate(self.configs):
-            by_path.setdefault(unit_config.result_path, []).append(idx)
+            by_path.setdefault(layout.units_path(unit_config), []).append(idx)
         for path, idxs in by_path.items():
             flags = filter_duplicates(
                 path, [asdict(self.configs[i]) for i in idxs]

@@ -26,12 +26,17 @@ checkpoint_store.py —— 训练 checkpoint 的分级存储（训练产物 = �
   checkpoint：root 是执行存储资源（同 result_path 语义，随身份牌走、
   更换 root 不搬移已有产物），逻辑名跨根移动不受影响。
 
-【一致性口径（fail-loud）】
-  - meta 身份（meta_identity：TrainingConfig asdict + 编码器结构超参）
-    全等 → 允许覆盖重写（幂等重训：确定性种子下同身份重训产物应一致；
-    curves/时间戳随最新一次训练更新）；
-  - 身份不全等 → 异常上抛（同目录不同配置 = 身份碰撞——须更换身份轴
-    （如 train_seed）或显式删除旧目录，不带病覆盖）；
+【一致性口径（fail-loud；演进规则 2026-11-30）】
+  - 比对函数 = identity_compatible（meta_identity 快照的两段式演进容忍）：
+      · encoder_hparams **逐键精确相等**（网络结构真相——结构漂移零
+        容忍，cnn/transformer 各族结构参数尽在其中）；
+      · config asdict：**存档键必须是当前身份键的子集且同值**——新增
+        字段容忍（历史产物落盘早于字段引入，如 transformer 结构字段
+        引入后 cnn 旧产物判等不碰撞）；删字段/改值 = 身份断裂；
+  - 兼容通过 → 允许覆盖重写（幂等重训：确定性种子下同身份重训产物应
+    一致；curves/时间戳随最新一次训练更新）；
+  - 不兼容 → 异常上抛（同目录不同配置 = 身份碰撞——须更换身份轴
+    （variant 标签 / train_seed）或显式删除旧目录，不带病覆盖）；
   - meta 缺失/损坏 → 同样 fail-loud（无法证明身份一致的落盘不带病进行）。
 
 【落盘时机（决断 2026-11-29）】训练全程不落盘，最优权重内存驻留，训练
@@ -71,13 +76,36 @@ def _validate_dir_component(name: str, role: str) -> str:
 def checkpoint_rel_path(config) -> str:
     """TrainingConfig → 分级相对逻辑名（目录承载身份，与 result/layout
     的 rel_path 同构；level-1 数据集 / level-2 网络族 / level-3
-    窗口几何+训练种子）。其余训练超参（标签方法/τ/lr/epochs/gap…）
-    不进路径——变异轴留 meta.json，同目录身份碰撞由 identity 比对拦截。"""
+    窗口几何+训练种子+变体后缀）。其余训练超参（标签方法/τ/lr/epochs/
+    gap/channels…）不进路径——变异轴留 meta.json，同目录身份碰撞由
+    identity 比对拦截。variant 非空时 leaf 追加 "_<variant>" 后缀
+    （决断 2026-11-30：模型变体轮次隔离——大规模形态与首轮小模型
+    checkpoint 目录天然分区，判重互不干扰）。"""
     d = config.data
     dataset = _validate_dir_component(d.dataset_name, "数据集")
     encoder = _validate_dir_component(config.encoder, "网络族")
     leaf = f"C{d.context_length}_H{d.prediction_length}_seed{config.train_seed}"
+    variant = str(getattr(config, "variant", "") or "")
+    if variant:
+        leaf += f"_{_validate_dir_component(variant, '模型变体')}"
     return str(Path(dataset) / encoder / leaf)
+
+
+def identity_compatible(stored, expected) -> bool:
+    """身份演进兼容比对（2026-11-30 决断；save_checkpoint 落盘校验与
+    TrainingManager 判重预筛共用）。
+
+    两段式：encoder_hparams 逐键精确相等（结构真相——各族结构参数尽在
+    其中，漂移零容忍）；config asdict 存档键 ⊆ 当前键且同值（新增字段
+    容忍——TrainingConfig 后续为 transformer 族扩充结构字段时，cnn 历史
+    产物判等不受影响；删字段/改值仍视为身份断裂）。"""
+    stored = stored or {}
+    expected = expected or {}
+    if stored.get("encoder_hparams") != expected.get("encoder_hparams"):
+        return False
+    sc = stored.get("config") or {}
+    ec = expected.get("config") or {}
+    return all(k in ec and sc[k] == ec[k] for k in sc)
 
 
 def meta_identity(config, encoder_hparams: dict) -> dict:
@@ -109,7 +137,7 @@ def save_checkpoint(root, config, encoder_hparams: dict, state_dict: dict,
             raise ValueError(
                 f"checkpoint 目录已存在但 meta.json 不可读（带病状态不覆盖，"
                 f"请人工检查或显式删除该目录）: {out_dir} ({e})")
-        if existing.get("identity") != identity:
+        if not identity_compatible(existing.get("identity"), identity):
             raise ValueError(
                 f"checkpoint 身份碰撞: {out_dir} 已存在**不同配置**的训练产物"
                 f"（identity 不全等）。请更换身份轴（如 --train-seed）或显式"

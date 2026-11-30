@@ -38,9 +38,27 @@ train_config.py —— TrainingConfig（训练身份牌，checkpoint meta 全量
                     登记一行）。该字段同时是 checkpoint 分级路径的
                     level-2 目录名
   embedding_dim     嵌入维度 d（各族网络的公共规模参数——检索库低维
-                    驻留的向量宽度；CNN 族其余规模参数（channels/
-                    kernel_size）为模型构造缺省，经 hparams() 进
-                    checkpoint 身份，训练期需配置面暴露时再提升）
+                    驻留的向量宽度）
+  channels          CNN 族卷积塔结构（决断 2026-11-30 用户指令"加大规模
+                    与深度"：缺省由 (32,64,128)×3 层升级为
+                    **(64,128,256,256)×4 层**，参数量 ~6 万 → ~55 万 ≈ 9×；
+                    列表长度 = 卷积层数、元素 = 各层宽度——经
+                    model_factory 透传 build_encoder，进 hparams() 快照与
+                    checkpoint 身份；首轮小模型形态显式传 32,64,128 复现）
+  kernel_size       卷积核宽（缺省 5 不变）
+  variant           模型变体标签（checkpoint 分级路径 leaf 后缀，缺省
+                    "large" = 当前缺省大规模形态——与 2026-11-30 首轮
+                    小模型 checkpoint 目录（无后缀）天然隔离，判重互不
+                    干扰；空串 = 无后缀，复现首轮形态时与显式小结构参数
+                    配对使用）。变体轴各族通用（transformer 族同义）
+  d_model/nhead/num_layers/dim_feedforward/dropout/max_len
+                    Transformer 族结构参数（决断 2026-11-30 第二网络族
+                    "transformer" 上线：小型 Transformer——d_model=128、
+                    nhead=4、2 层、FFN 256、dropout 0.1、位置嵌入容量
+                    512；参数量 ~34 万，与大规模 cnn 同量级）。仅
+                    encoder="transformer" 时被消费；字段随 asdict 进
+                    checkpoint 身份（身份演进兼容比对容忍新增字段，
+                    见 checkpoint_store.identity_compatible）
   step_size         候选窗口枚举步长（决断 2026-11-29：全部用 1——8 是
                     代码优化前对性能的妥协，已废弃）
   gap               泄漏防线 gap 约束扩展距离（同序列候选窗与查询窗扩展
@@ -60,7 +78,8 @@ train_config.py —— TrainingConfig（训练身份牌，checkpoint meta 全量
                     分离，与实验侧 Chronos sampling_seed 无任何共用）
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import List
 
 from rag_tsfm.config import DataConfig
 
@@ -73,6 +92,16 @@ class TrainingConfig:
     label_method: str = "future_mse"
     encoder: str = "cnn"
     embedding_dim: int = 64
+    channels: List[int] = field(default_factory=lambda: [64, 128, 256, 256])
+    kernel_size: int = 5
+    variant: str = "large"
+    # —— Transformer 族结构参数（encoder="transformer" 时消费；见上方字段说明）——
+    d_model: int = 128
+    nhead: int = 4
+    num_layers: int = 2
+    dim_feedforward: int = 256
+    dropout: float = 0.1
+    max_len: int = 512
     step_size: int = 1
     gap: int = 0
     temperature: float = 0.07
@@ -81,3 +110,26 @@ class TrainingConfig:
     epochs: int = 50
     selection_metric: str = "valid_loss"
     train_seed: int = 42
+
+
+def encoder_build_params(config: TrainingConfig) -> dict:
+    """TrainingConfig → 该网络族 build_encoder 的构造参数（决断
+    2026-11-30：结构参数是各族自己的词汇——cnn = embedding_dim/channels/
+    kernel_size；transformer = embedding_dim/d_model/nhead/...；按
+    config.encoder 映射，未知名 fail-loud。train_loop 构建与 manager
+    判重预检共用本映射，保证两处构建的 hparams 逐键一致）。"""
+    if config.encoder == "cnn":
+        return {"embedding_dim": config.embedding_dim,
+                "channels": config.channels,
+                "kernel_size": config.kernel_size}
+    if config.encoder == "transformer":
+        return {"embedding_dim": config.embedding_dim,
+                "d_model": config.d_model,
+                "nhead": config.nhead,
+                "num_layers": config.num_layers,
+                "dim_feedforward": config.dim_feedforward,
+                "dropout": config.dropout,
+                "max_len": config.max_len}
+    raise ValueError(
+        f"未知网络族 '{config.encoder}'（无结构参数映射——新族在"
+        f" model_factory 登记时须同步扩展本映射）")

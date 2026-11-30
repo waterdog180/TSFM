@@ -1,7 +1,7 @@
 # src/evaluation/__init__.py
 """
-evaluation 子包 —— 评估口径的唯一实现点（MASE / WQL）
-======================================================
+evaluation 子包 —— 评估口径的唯一实现点（MASE / WQL / MAE）
+============================================================
 
 【定位与来历】（决断 2026-11-26，"评估口径对齐"波次）
   复现 vs 论文的逐格对照定位出两大系统性偏差，全部源于评估口径与
@@ -27,9 +27,14 @@ evaluation 子包 —— 评估口径的唯一实现点（MASE / WQL）
 【对外接口】
   slice_metric_terms(...)       单切片充分统计量（分子/分母标量组，
                                 进 result 的 slice_results——任何聚合
-                                变体都可由它后计算，B1 决断 2026-11-26）
-  aggregate_unit_metrics(...)   单元级聚合（论文口径 metrics + 诊断
-                                summary：逐切片比值的 mean/std/n）
+                                变体都可由它后计算，B1 决断 2026-11-26；
+                                2026-11-29 追加 MAE 两字段 mae_num_sum /
+                                mae_n_valid，追加式扩展、旧记录空缺容忍）
+  aggregate_unit_metrics(...)   单元级聚合（论文口径 metrics MASE/wQL +
+                                MAE 扩展（决断 2026-11-29，绝对量纲读数，
+                                服务"检索准 ≠ 对 Chronos 有帮助"的最终
+                                误差读数）+ 诊断 summary：逐切片比值的
+                                mean/std/n）
   get_seasonality(...)          freq → 季节性滞后查表（0.15.1 镜像，
                                 经用户环境实测 [H,D,M,Q,10min]→
                                 [24,1,12,4,144] 校验）
