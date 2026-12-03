@@ -88,9 +88,13 @@ class RetrievalConfig:
     # no_retrieval 不携带（工厂构建期 fail-loud）。默认全 None = 不插入，
     # 与历史行为逐位等价；随身份牌走，旧格式记录判重失配（已决断报废）。
     marker_head_len: Optional[int] = None     # 每段头部插入点数（None = 无头标）
-    marker_head_value: Optional[str] = None   # 头部插入值模式：zero / float_max / float_min
+    marker_head_value: Optional[str] = None   # 头部插入值模式：枚举见 assemble.MARKER_MODES
+                                             #   （zero/nan/p1/p2/p3/m3/p10/p15/float_max/
+                                             #   float_min/maxabs2/maxabs5/carry/ramp/
+                                             #   sparse/altsigma/sine/sandwich）
     marker_tail_len: Optional[int] = None     # 每段尾部插入点数（None = 无尾标；末段结构禁插）
-    marker_tail_value: Optional[str] = None   # 尾部插入值模式：zero / float_max / float_min
+    marker_tail_value: Optional[str] = None   # 尾部插入值模式：枚举同 marker_head_value
+                                             #   （末段结构禁插）
     # —— 候选时间过滤（TODO-F 质疑性实验预留，2026-11-28；逻辑后置开发）——
     # 动机：series 划分只隔离序列身份不隔离时间轴，库候选与测试查询窗可能
     # 同一时段，命中片段的 future 携带同时段平行信息（隐性时间泄漏质疑）。

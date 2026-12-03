@@ -33,8 +33,10 @@ mase_num / mase_den / wql_num / abs_y_sum，旧字段已不存在，旧版读出
 （读论文转录值算相对偏差）；本图只做实验内部的算法/模型对比，
 不读论文数值。
 
-【数据源】results/paper_reproduction/zeroshot.json（store.py 追加写入
-的 JSON 列表文件；不 import rag_tsfm——结果文件是唯一数据源）。
+【数据源】分级 result 树 results/<数据集>/<模型>/<算法>/units.json
+（store.py 追加写入；首元素为自描述文件头，读取时跳过；不 import
+rag_tsfm——结果文件是唯一数据源）。--results-root 传目录聚合全部
+叶子文件，传单个文件则直接读取（兼容旧平面文件）。
 
 【产物】
   fig_<数据集名>.png      每数据集一张（MASE/wQL 两面板 + Δ% 标注）
@@ -43,7 +45,7 @@ mase_num / mase_den / wql_num / abs_y_sum，旧字段已不存在，旧版读出
 
 【运行】
   python scripts/analysis/visualize_comparison.py \
-      [--result-file results/paper_reproduction/zeroshot.json] \
+      [--results-root results] \
       [--out-dir ...] [--exclude ...]
 依赖：numpy + matplotlib（独立运行，无 rag_tsfm 依赖）。
 """
@@ -83,11 +85,32 @@ def _model_name(model_id: str) -> str:
 # 读取与去重（last-wins：同 (dataset, C, H, model_id, algo) 取最新 timestamp，
 # 与 collect_units 口径一致）
 # ---------------------------------------------------------------------------
-def load_units(result_file: str, exclude: set) -> list:
-    with open(result_file, "r", encoding="utf-8") as f:
-        records = json.load(f)
-    if not isinstance(records, list):
-        raise ValueError(f"结果文件格式异常（非列表）: {result_file}")
+def load_json_records(source: str) -> list:
+    """读取记录：目录 → 聚合 <root>/*/*/*/units.json（跳过文件头）；
+    单文件 → 直接读取（跳过文件头，兼容旧平面文件）。"""
+    path = Path(source)
+    if path.is_file():
+        files = [path]
+    elif path.is_dir():
+        files = sorted(path.glob("*/*/*/units.json"))
+        if not files:
+            print(f"目录下无叶子文件（*/<模型>/<算法>/units.json）: {path}")
+    else:
+        raise FileNotFoundError(f"结果路径不存在: {source}")
+    records: list = []
+    for fp in files:
+        with open(fp, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, list):
+            records.extend(r for r in data
+                           if isinstance(r, dict) and not r.get("_layout_header"))
+    return records
+
+
+def load_units(source: str, exclude: set) -> list:
+    records = load_json_records(source)
+    if not records:
+        return []
 
     latest = {}
     excluded_seen, skipped_no_metrics = set(), 0
@@ -272,10 +295,11 @@ def console_summary(units: list) -> None:
 # 入口
 # ---------------------------------------------------------------------------
 def main() -> None:
-    default_result = Path(__file__).resolve().parents[2] / "results" / "paper_reproduction" / "zeroshot.json"
+    default_root = Path(__file__).resolve().parents[2] / "results"
     ap = argparse.ArgumentParser(
-        description="对比实验可视化（逐数据集，算法对比核心；2026-11-29 重写版——读记录级 metrics）")
-    ap.add_argument("--result-file", default=str(default_result))
+        description="对比实验可视化（逐数据集，算法对比核心；读记录级 metrics，"
+                    "支持分级结果根目录或单个结果文件）")
+    ap.add_argument("--results-root", default=str(default_root))
     ap.add_argument("--out-dir", default=None)
     ap.add_argument("--exclude", default="",
                     help="逗号分隔的剔除数据集名单（空串 = 不剔除；nn5 force-rerun"
@@ -283,12 +307,13 @@ def main() -> None:
     args = ap.parse_args()
 
     exclude = {s.strip() for s in args.exclude.split(",") if s.strip()}
+    source = Path(args.results_root)
     out_dir = (Path(args.out_dir) if args.out_dir
-               else Path(args.result_file).resolve().parent / "figures")
+               else Path("picture/comparison"))   # 分治决断 2026-12-02：分析产物出 results/
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    units = load_units(args.result_file, exclude)
-    print(f"读取 {args.result_file}: {len(units)} 个有效单元（同身份去重后）")
+    units = load_units(str(source), exclude)
+    print(f"读取 {source}: {len(units)} 个有效单元（同身份去重后）")
     if not units:
         print("无有效单元——检查结果文件与 --exclude 名单")
         return

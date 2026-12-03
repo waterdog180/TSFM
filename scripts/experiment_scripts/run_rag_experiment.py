@@ -436,16 +436,16 @@ def summarize(records, summary_path: Path, variant: str = TRAIN_VARIANT) -> None
         logger.info(f"汇总已过滤 {skipped_variant} 条其他代际可学习臂记录"
                     f"（variant != {variant!r}）")
 
-    print("\n========== RAG 五臂对比汇总（MASE / wQL / MAE，越低越好） ==========")
-    print(f"（可学习臂口径 = variant {variant!r}——切换见 --variant）")
+    #print("\n========== RAG 五臂对比汇总（MASE / wQL / MAE，越低越好） ==========")
+    #print(f"（可学习臂口径 = variant {variant!r}——切换见 --variant）")
     rows = []
     for (ds, c, h, model) in sorted(groups, key=str):
-        print(f"\n[{ds}] C={c} H={h} model={model.split('/')[-1]}")
-        print(f"  {'algorithm':<20}{'MASE':>12}{'wQL':>12}{'MAE':>12}{'n_slices':>10}")
+        #print(f"\n[{ds}] C={c} H={h} model={model.split('/')[-1]}")
+        #print(f"  {'algorithm':<20}{'MASE':>12}{'wQL':>12}{'MAE':>12}{'n_slices':>10}")
         for algo, (metrics, n) in groups[(ds, c, h, model)].items():
-            print(f"  {algo:<20}{metrics.get('MASE', float('nan')):>12.4f}"
-                  f"{metrics.get('wQL', float('nan')):>12.4f}"
-                  f"{metrics.get('MAE', float('nan')):>12.4f}{n:>10}")
+            #print(f"  {algo:<20}{metrics.get('MASE', float('nan')):>12.4f}"
+            #      f"{metrics.get('wQL', float('nan')):>12.4f}"
+            #      f"{metrics.get('MAE', float('nan')):>12.4f}{n:>10}")
         for algo, (metrics, n) in groups[(ds, c, h, model)].items():
             rows.append({
                 "dataset": ds, "C": c, "H": h, "model": model,

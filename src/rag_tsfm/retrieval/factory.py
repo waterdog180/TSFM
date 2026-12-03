@@ -124,9 +124,12 @@ def build_retrieval_pipeline(
         getattr(retrieval_config, "marker_tail_value", None),
     )
     if segment_markers.head_len or segment_markers.tail_len:
+        # 模式为字符串（V6.2 起 SegmentMarkers 载模式串，解析移至拼装期
+        # ——自适应模式依赖逐样本上下文）；len>0 时 mode 必非空（构建期
+        # 枚举校验保证）
         logger.info(f"段间标记已启用: head={segment_markers.head_len}×"
-                    f"{segment_markers.head_value:g}, tail={segment_markers.tail_len}×"
-                    f"{segment_markers.tail_value:g}（末段尾部=预测起点，不插）")
+                    f"{segment_markers.head_mode or '—'}, tail={segment_markers.tail_len}×"
+                    f"{segment_markers.tail_mode or '—'}（末段尾部=预测起点，不插）")
 
     algorithm = spec.build_fn(retrieval_config, algorithm_config, pipeline)
     return RetrievalPipeline(
