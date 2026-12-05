@@ -91,16 +91,27 @@ def checkpoint_rel_path(config) -> str:
     return str(Path(dataset) / encoder / leaf)
 
 
+def _json_norm(v):
+    """身份快照 JSON 往返归一化（2026-12-04 真机"同配置重跑判碰撞"修复）。
+
+    meta 落盘经 json 序列化：tuple → list 等容器类型在往返后与内存现算
+    的 asdict 不同构（cells=[(50,10),...] 存盘读回变 [[50,10],...]）——
+    判重比较前两侧统一归一化，确保与落盘形态同构；值语义不受影响。"""
+    return json.loads(json.dumps(v))
+
+
 def identity_compatible(stored, expected) -> bool:
     """身份演进兼容比对（2026-11-30 决断；save_checkpoint 落盘校验与
-    TrainingManager 判重预筛共用）。
+    TrainingManager / FinetuneManager 判重预筛共用）。
 
     两段式：encoder_hparams 逐键精确相等（结构真相——各族结构参数尽在
     其中，漂移零容忍）；config asdict 存档键 ⊆ 当前键且同值（新增字段
     容忍——TrainingConfig 后续为 transformer 族扩充结构字段时，cnn 历史
-    产物判等不受影响；删字段/改值仍视为身份断裂）。"""
-    stored = stored or {}
-    expected = expected or {}
+    产物判等不受影响；删字段/改值仍视为身份断裂）。两侧先做 JSON 往返
+    归一化（_json_norm——tuple 容器经落盘后变 list，不归一化则同配置
+    重跑必判碰撞，2026-12-04 真机故障）。"""
+    stored = _json_norm(stored) if stored else {}
+    expected = _json_norm(expected) if expected else {}
     if stored.get("encoder_hparams") != expected.get("encoder_hparams"):
         return False
     sc = stored.get("config") or {}
@@ -116,19 +127,26 @@ def meta_identity(config, encoder_hparams: dict) -> dict:
 
 
 def save_checkpoint(root, config, encoder_hparams: dict, state_dict: dict,
-                    curves: dict, selection: dict) -> tuple:
+                    curves: dict, selection: dict,
+                    identity=None, rel_path=None) -> tuple:
     """checkpoint 落盘（一致性校验后的"新建/幂等覆盖"）。
 
     返回 (checkpoint 文件 Path, 相对逻辑名)。身份校验口径见模块头：
-    meta 身份全等 → 覆盖（幂等重训）；全等性无法证明 → 异常上抛。
+    meta 身份兼容 → 覆盖（幂等重训）；兼容性无法证明 → 异常上抛。
     curves / selection 随最新一次训练更新（它们是训练过程的观察记录，
     不参与身份判定——身份只由 TrainingConfig + 编码器结构决定）。
+    identity / rel_path 透传参数（2026-12-03 扩展，chronos_adapt 微调
+    存储复用本函数的碰撞校验与落盘协议）：identity=None 时按
+    meta_identity(config, encoder_hparams) 现算；rel_path=None 时按
+    checkpoint_rel_path(config) 解算（检索器口径）——两者显式传入时
+    跳过 TrainingConfig 耦合的解算（FinetuneConfig 等任意 asdict 身份
+    牌可用）。
     """
-    rel = checkpoint_rel_path(config)
+    rel = rel_path if rel_path is not None else checkpoint_rel_path(config)
     out_dir = Path(root) / rel
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    identity = meta_identity(config, encoder_hparams)
+    identity = identity if identity is not None else meta_identity(config, encoder_hparams)
     meta_path = out_dir / META_FILENAME
     if meta_path.exists():
         try:

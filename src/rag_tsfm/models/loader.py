@@ -54,6 +54,7 @@ from pathlib import Path
 from typing import Optional
 
 from rag_tsfm.config import ChronosConfig
+from rag_tsfm.models import registry
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +100,8 @@ def _ensure_vendor_on_path() -> None:
         logger.debug(f"vendor/chronos 已挂上 sys.path: {_VENDOR_DIR}")
 
 
-def load_pipeline(chronos_config: ChronosConfig, device: str):
+def load_pipeline(chronos_config: ChronosConfig, device: str,
+                  weights_root: str = "checkpoints"):
     """加载 Chronos 推理管线（实验域取得 pipeline 的唯一入口；纯函数）。
 
     device 显式传参（执行资源，不影响实验结果）：device_map 直传
@@ -108,10 +110,35 @@ def load_pipeline(chronos_config: ChronosConfig, device: str):
     ChronosConfig 下发（加载精度，影响实验结果，随单元身份走）。采样参数
     不在此层——经 pipeline.predict 方法参数传入。返回 vendored
     ChronosPipeline 实例（predict / embed 为合法消费面）。
-    """
+
+    【registry 分支（决断 2026-12-03）】model_id = "registry:<base>|<rel>"
+    时：先按 base 加载基底管线，再从 weights_root 读取微调 checkpoint 并
+    strict-load 覆盖权重（dtype 对齐 ChronosConfig.torch_dtype；meta 内嵌
+    base 与引用串一致性校验 fail-loud——跨基底权重不可加载）。vendor
+    冻结不动——钩子在本层。weights_root 为执行存储资源（与检索算法
+    checkpoints_root 同约定，相对路径按进程 CWD 解析）。"""
     _ensure_vendor_on_path()
 
     import chronos_local   # vendored 冻结代码（延迟导入：vendor 路径须先就位）
+
+    if registry.is_registry_model_id(chronos_config.model_id):
+        resolved = registry.resolve_finetune_weights(
+            chronos_config.model_id, weights_root)
+        pipeline = chronos_local.ChronosPipeline.from_pretrained(
+            resolved["base_model_id"],
+            device_map=device,
+            torch_dtype=chronos_config.torch_dtype,
+        )
+        from rag_tsfm.training.chronos_adapt.store import load_finetune_state
+        loaded = load_finetune_state(weights_root, resolved["rel_path"])
+        target_dtype = next(pipeline.model.parameters()).dtype
+        state = {k: v.to(target_dtype) for k, v in loaded["state_dict"].items()}
+        pipeline.model.model.load_state_dict(state, strict=True)
+        logger.info(
+            f"微调权重已覆盖: '{resolved['rel_path']}' "
+            f"(base={resolved['base_model_id']}, dtype={target_dtype}, "
+            f"best_epoch={loaded['meta'].get('selection', {}).get('best_epoch')})")
+        return pipeline
 
     logger.info(
         f"Chronos pipeline 加载: model_id={chronos_config.model_id}, "

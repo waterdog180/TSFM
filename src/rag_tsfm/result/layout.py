@@ -51,6 +51,19 @@ def model_dir(model_id: str) -> str:
     chronos2-* 分支，不得静默发明目录名）。
     """
     mid = str(model_id)
+    if mid.startswith("registry:"):
+        # 微调权重引用（决断 2026-12-03：经 ChronosConfig.model_id 进入
+        # config 体系）——从 base 段解代际型号，落 "chronos1-<型号>-ft"
+        # 目录：全部微调权重记录与基底共文件、身份牌区分（镜像 §6.8
+        # encoder 变体共文件先例，目录保持低基数）。纯字符串解析零 IO。
+        base_part = mid[len("registry:"):].split("|", 1)[0]
+        if _CHRONOS1_MARK not in base_part:
+            raise ValueError(
+                f"registry 引用 base 段无代际型号: {model_id!r}")
+        tail = base_part.split("/")[-1].split(_CHRONOS1_MARK)[-1].strip("-")
+        if not tail:
+            raise ValueError(f"registry 引用无法解出型号: {model_id!r}")
+        return f"chronos1-{tail}-ft"
     if _CHRONOS1_MARK in mid:
         tail = mid.split("/")[-1].split(_CHRONOS1_MARK)[-1].strip("-")
         if not tail:

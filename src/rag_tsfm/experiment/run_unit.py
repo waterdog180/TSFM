@@ -54,6 +54,7 @@ run_unit.py —— 最小实验单元的"测试引擎"（experiment 子包）
 
 import logging
 import random
+import time
 from dataclasses import asdict
 from datetime import datetime
 from itertools import islice
@@ -110,6 +111,7 @@ def run_unit(unit_config: UnitConfig, system_config: SystemConfig, pipeline, dat
     决断 2026-11-27：存储时机与并发安全归编排层，本文件不写盘）。
     """
     start_time = datetime.now().isoformat()
+    _t0 = time.perf_counter()          # 阶段耗时分解（2026-12-04 性能排查）
 
     # --- ① 数据注入（manager 缓存注入；共享只读契约，本文件不修改数组） ------
     train_seqs, _, test_seqs = data
@@ -134,6 +136,7 @@ def run_unit(unit_config: UnitConfig, system_config: SystemConfig, pipeline, dat
 
     # --- ③ 建库触发（no_retrieval 为空操作，接口统一；建库失败早于推理暴露） ----
     retrieval_pipeline.prepare(train_seqs)
+    _t_prepare = time.perf_counter()
 
     # --- ④ 批检索（管线阶段二）：查询收集 + 一次批打分 --------------------------
     # 预测前固定 Chronos 采样专属种子（同 config 重跑逐位复现）。
@@ -152,6 +155,7 @@ def run_unit(unit_config: UnitConfig, system_config: SystemConfig, pipeline, dat
         f"批检索完成: {len(hits_list)} 个查询已解析命中 "
         f"(num_rolls={num_rolls}, distance={distance})"
     )
+    _t_resolve = time.perf_counter()
 
     # --- ⑤ 微批预测 → 反归一化 → 评估（管线阶段三按微批消费） --------------------
     # predict_batch_size 是口径参数（改变 torch 采样 RNG 消耗顺序，随单元
@@ -194,11 +198,23 @@ def run_unit(unit_config: UnitConfig, system_config: SystemConfig, pipeline, dat
                                      sample.insample, seasonality),
             })
 
+    _t_predict = time.perf_counter()
+
     # --- ⑥ 聚合本次单元实验结果（gluonts 0.15.1 ev 口径镜像，决断 2026-11-26） --
     # metrics = 论文口径（WQL 池化 Σnum/Σden + pinball；MASE 逐切片 Mean）；
     # summary = 逐切片比值分布的 mean/std/n（诊断用途，非论文口径）。
     metrics, summary = aggregate_unit_metrics(slice_terms)
     logger.info(f"单元实验聚合结果: {metrics}")
+    _t_end = time.perf_counter()
+    # 阶段耗时分解（性能排查口径：GPU 低利用率的时间去向定位——
+    # prepare=建库/现嵌、resolve=批检索打分、predict=微批采样生成、
+    # eval=指标聚合、total 含数据注入与组装）
+    logger.info(
+        f"单元耗时分解: prepare={_t_prepare - _t0:.1f}s "
+        f"resolve={_t_resolve - _t_prepare:.1f}s "
+        f"predict={_t_predict - _t_resolve:.1f}s "
+        f"eval={_t_end - _t_predict:.1f}s "
+        f"total={_t_end - _t0:.1f}s")
 
     # --- ⑦ 组装实验结果 record（纯函数出口，落盘归编排层） ----------------------
     # 列表形态：每条记录自带全量 UnitConfig 快照（身份牌）+ 逐切片充分统计量；
