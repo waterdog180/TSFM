@@ -443,10 +443,6 @@ def summarize(records, summary_path: Path, variant: str = TRAIN_VARIANT) -> None
         #print(f"\n[{ds}] C={c} H={h} model={model.split('/')[-1]}")
         #print(f"  {'algorithm':<20}{'MASE':>12}{'wQL':>12}{'MAE':>12}{'n_slices':>10}")
         for algo, (metrics, n) in groups[(ds, c, h, model)].items():
-            #print(f"  {algo:<20}{metrics.get('MASE', float('nan')):>12.4f}"
-            #      f"{metrics.get('wQL', float('nan')):>12.4f}"
-            #      f"{metrics.get('MAE', float('nan')):>12.4f}{n:>10}")
-        for algo, (metrics, n) in groups[(ds, c, h, model)].items():
             rows.append({
                 "dataset": ds, "C": c, "H": h, "model": model,
                 "retrieval_method": algo,

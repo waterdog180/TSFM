@@ -98,7 +98,10 @@ from dataclasses import asdict, replace
 import torch
 
 from rag_tsfm.config import UnitConfig, SystemConfig
-from rag_tsfm.data.data_loader import load_data, SPLIT_METHOD_TEMPORAL
+from rag_tsfm.data.data_loader import (
+    load_data, SPLIT_METHOD_TEMPORAL, SPLIT_METHOD_SERIES_EXCL,
+    SPLIT_METHOD_SERIES_EXCL_STRICT,
+)
 from rag_tsfm.models.loader import load_pipeline          # 单一消费面薄封装
 from rag_tsfm.experiment.run_unit import run_unit
 from rag_tsfm.result import append_result, filter_duplicates, layout
@@ -156,11 +159,17 @@ def _data_key(unit_config: UnitConfig):
     只含 load_data 输出实际依赖的字段；C/H 不参与 series 划分（键不含它们
     ——同一数据集的全部 C/H 单元共享一次加载）；temporal 划分按序列内最小
     配额消费 C+H，此时键条件追加，防止不同 C/H 的单元错误共享同一划分。
+    series_excl*（TODO F 决断 8 缓存键不变式，2026-12-05）：排除集消费测试
+    查询几何 = data 的 C/H + evaluation 的 num_rolls/distance——键必须覆盖
+    全部四项，否则不同几何的单元静默共享同一（错误）划分。
     """
     d = unit_config.data
     key = (d.hf_repo, d.dataset_name, d.split_method, tuple(d.split_ratios), d.split_seed)
     if d.split_method == SPLIT_METHOD_TEMPORAL:
         key += (d.context_length, d.prediction_length)
+    if d.split_method in (SPLIT_METHOD_SERIES_EXCL, SPLIT_METHOD_SERIES_EXCL_STRICT):
+        e = unit_config.evaluation
+        key += (d.context_length, d.prediction_length, e.num_rolls, e.distance)
     return key
 
 
@@ -196,7 +205,7 @@ def _worker_get_data(unit_config: UnitConfig):
                 f"(split_method={unit_config.data.split_method}, "
                 f"seed={unit_config.data.split_seed})"
             )
-            data = load_data(unit_config.data)
+            data = load_data(unit_config)   # 完整身份牌（series_excl* 需 evaluation 几何）
             _WORKER["l2_datasets"][key] = data
             logger.info(f"数据集已发布至 L2 共享层: {name}")
     cache[key] = data

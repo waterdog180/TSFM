@@ -26,7 +26,17 @@ from abc import ABC, abstractmethod
 
 
 class RetrievalAlgorithmBase(ABC):
-    """检索算法最小协议基类。"""
+    """检索算法最小协议基类。
+
+    【可选能力标志（协议扩展，2026-12-05 自泄露探针）】LEAK_SELF_HIT：
+    置 True 时（当前仅 leak_self 探针臂），管线阶段三对该臂的每个查询用
+    "查询上下文 ⊕ 其真值未来"合成命中窗口（占据标准命中槽位，主动数据
+    泄露刺探参考通道信道容量），命中引用内容不消费。默认 False——普通
+    算法不感知本标志。泄露必须由管线层执行：真值未来被协议隔离在算法
+    可见域之外（resolve_hits 只收查询窗口，防泄露既有设计）。
+    """
+
+    LEAK_SELF_HIT: bool = False
 
     @abstractmethod
     def build_library(self, train_seqs, context_length: int, prediction_length: int, lib_build_batch_size: int):

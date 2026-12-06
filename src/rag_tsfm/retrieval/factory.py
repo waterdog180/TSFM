@@ -33,6 +33,7 @@ from .algorithm.random import RandomRetrievalAlgorithm, RandomRetrievalConfig
 from .algorithm.naive_raf import NaiveRafAlgorithm, NaiveRafConfig
 from .algorithm.cnn import CnnRafAlgorithm, CnnRafConfig
 from .algorithm.transformer import TransformerRafAlgorithm, TransformerRafConfig
+from .algorithm.self_leak import SelfLeakAlgorithm, SELF_LEAK_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ _REGISTRY: dict[str, _AlgorithmSpec] = {
     "naive_raf": _AlgorithmSpec(config_cls=NaiveRafConfig, build_fn=NaiveRafAlgorithm.build),
     "cnn": _AlgorithmSpec(config_cls=CnnRafConfig, build_fn=CnnRafAlgorithm.build),
     "transformer": _AlgorithmSpec(config_cls=TransformerRafConfig, build_fn=TransformerRafAlgorithm.build),
+    SELF_LEAK_NAME: _AlgorithmSpec(config_cls=None, build_fn=SelfLeakAlgorithm.build),
 }
 
 
@@ -102,19 +104,35 @@ def build_retrieval_pipeline(
             raise TypeError(
                 f"算法 '{name}' 无需 AlgorithmConfig，实际传入 {type(algorithm_config).__name__}"
             )
-        marker_fields = (getattr(retrieval_config, "marker_head_len", None),
-                         getattr(retrieval_config, "marker_head_value", None),
-                         getattr(retrieval_config, "marker_tail_len", None),
-                         getattr(retrieval_config, "marker_tail_value", None))
-        if any(f is not None for f in marker_fields):
-            raise ValueError(
-                f"算法 '{name}' 不携带检索标记参数（marker_* 应全为 None）——"
-                "段间标记属检索增强组装语义，无检索即无片段间边界")
+        # marker 禁携仅限 no_retrieval（"无检索即无片段间边界"）；leak_self
+        # 同为无算法配置臂，但泄露命中占据标准命中槽位、存在片段间边界，
+        # marker 有意义（marker 训练权重的信道容量探测用），允许携带。
+        if name == NO_RETRIEVAL_NAME:
+            marker_fields = (getattr(retrieval_config, "marker_head_len", None),
+                             getattr(retrieval_config, "marker_head_value", None),
+                             getattr(retrieval_config, "marker_tail_len", None),
+                             getattr(retrieval_config, "marker_tail_value", None))
+            if any(f is not None for f in marker_fields):
+                raise ValueError(
+                    f"算法 '{name}' 不携带检索标记参数（marker_* 应全为 None）——"
+                    "段间标记属检索增强组装语义，无检索即无片段间边界")
     elif not isinstance(algorithm_config, spec.config_cls):
         raise TypeError(
             f"算法 '{name}' 的 AlgorithmConfig 应为 {spec.config_cls.__name__}，"
             f"实际为 {type(algorithm_config).__name__}"
         )
+
+    # 自泄露探针几何校验（fail-loud）：自命中按数据域 C+H 构造（查询上下文
+    # ⊕ 真值未来），要求检索域与数据域几何一致（Cr==C 且 Hr==H），否则
+    # 命中槽位几何与还原命中不同构（marker 绝对位置口径随之漂移）。
+    if name == SELF_LEAK_NAME:
+        cr = getattr(retrieval_config, "context_length", None)
+        hr = getattr(retrieval_config, "prediction_length", None)
+        if cr != context_length or hr != prediction_length:
+            raise ValueError(
+                f"leak_self 要求检索域几何与数据域一致（Cr==C 且 Hr==H）："
+                f"实际 Cr={cr}, C={context_length}, Hr={hr}, H={prediction_length}"
+                "——自命中窗口按数据域 C+H 构造")
 
     # 段间标记规格（构建期解析与校验：配对/长度/值模式 fail-loud，见 assemble）
     segment_markers = build_segment_markers(

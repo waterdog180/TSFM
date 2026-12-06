@@ -69,6 +69,33 @@ def restore_window(
     return train_seqs[series_idx][start: start + context_length + prediction_length]
 
 
+def test_window_positions(
+    n: int, context_length: int, prediction_length: int,
+    num_rolls: int = 1, distance: int | None = None,
+) -> list[tuple[int, int]]:
+    """测试切片位置枚举（纯函数——划分期排除集与 iter_test_windows 共享的
+    单一口径来源，TODO F 决断 9：窗口位置算术只此一处，防两处漂移）。
+
+    返回 [(roll, end), ...]（roll 升序）：roll 锚点 end = n − roll·distance
+    （本窗真值终点，不含）；向前放不下整窗（end − H − C < 0）即止。
+    distance 缺省 = prediction_length（gluonts 缺省行为，相邻窗口真值
+    互不重叠）。iter_test_windows 的切片内容由此派生（行为保持不变）。
+    """
+    if num_rolls < 1:
+        raise ValueError(f"num_rolls 应 >= 1，实际 {num_rolls}")
+    if distance is None:
+        distance = prediction_length
+    if distance < 1:
+        raise ValueError(f"distance 应 >= 1，实际 {distance}")
+    positions: list[tuple[int, int]] = []
+    for roll in range(num_rolls):
+        end = n - roll * distance
+        if end - prediction_length - context_length < 0:
+            break
+        positions.append((roll, end))
+    return positions
+
+
 def iter_test_windows(
     test_seqs, context_length: int, prediction_length: int,
     num_rolls: int = 1, distance: int | None = None,
@@ -110,10 +137,9 @@ def iter_test_windows(
         if n < context_length + prediction_length:
             logger.warning(f"测试序列 {series_idx} 长度不足 C+H，跳过")
             continue
-        for roll in range(num_rolls):
-            end = n - roll * distance               # 本窗真值终点（不含）
-            if end - prediction_length - context_length < 0:
-                break                               # 向前放不下整窗，自然止
+        # 位置算术单一来源（test_window_positions）——切片内容由此派生
+        for roll, end in test_window_positions(
+                n, context_length, prediction_length, num_rolls, distance):
             yield (series_idx, roll,
                    seq[end - prediction_length - context_length: end - prediction_length],
                    seq[end - prediction_length: end],

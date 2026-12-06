@@ -17,6 +17,10 @@ pipeline.py —— 检索管线封装：三段式统一接口 + 测试样本结�
   - 全算法无分支：no_retrieval 的 build_library 返回 None、resolve_hits
     返回全空命中，assemble_context 对空命中自动退化为"仅归一化"——无检索
     方法与检索算法走完全相同的代码路径；
+  - 泄露探针能力标志（2026-12-05）：算法经 LEAK_SELF_HIT=True 声明自泄露
+    能力（当前仅 leak_self 探针臂），阶段三据此用"查询⊕真值"合成命中
+    （泄露必须由管线层执行——真值未来被协议隔离在算法可见域之外），此后
+    与真实命中共用同一 assemble 路径；其余算法零感知；
   - query_limit 是纯数量参数：批检索必须在枚举源头截断（库外环要求全部
     查询一次到位，惰性截断已不可能）。消费方（run_unit）按评估域 max_test
     换算成数量传入，本层不解释其评估含义——retrieval 不感知评估域语义；
@@ -161,11 +165,21 @@ class RetrievalPipeline:
             if i >= len(hits_list):
                 break
             refs = hits_list[i]
-            hit_windows = [
-                restore_window(self._train_seqs, ref,
-                               self._retrieval_context_length, self._retrieval_prediction_length)
-                for ref in refs
-            ]
+            if getattr(self._algorithm, "LEAK_SELF_HIT", False):
+                # 自泄露神谕探针（leak_self，能力标志协议扩展 2026-12-05）：
+                # 命中窗口 = 查询上下文 ⊕ 其真值未来——查询自身的 C+H 窗口
+                # 占据标准命中槽位（几何与还原命中同构），主动数据泄露刺探
+                # 参考通道的信道容量上界。占位命中内容不消费；泄露必须由
+                # 管线层执行——真值未来被协议隔离在算法可见域之外；本分支
+                # 之后与真实命中共用同一条 assemble 路径（归一化/对齐/
+                # 标记逐位同构），测的是标准组装口径下的信道容量。
+                hit_windows = [np.concatenate([query_window, ground_truth])]
+            else:
+                hit_windows = [
+                    restore_window(self._train_seqs, ref,
+                                   self._retrieval_context_length, self._retrieval_prediction_length)
+                    for ref in refs
+                ]
             context, mean, std = assemble_context(query_window, hit_windows,
                                                   markers=self._segment_markers)
             produced += 1
